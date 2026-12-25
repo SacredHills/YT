@@ -1,0 +1,279 @@
+package io.github.sacredhills.mytube.ui
+
+import android.text.format.Formatter
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil.compose.AsyncImage
+import io.github.sacredhills.mytube.DownloadService
+import io.github.sacredhills.mytube.Library
+import io.github.sacredhills.mytube.MainViewModel
+import io.github.sacredhills.mytube.Playing
+import io.github.sacredhills.mytube.Saved
+import io.github.sacredhills.mytube.core.Quality
+import io.github.sacredhills.mytube.core.Video
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AppScreen(model: MainViewModel) {
+    var tab by rememberSaveable { mutableIntStateOf(0) }
+    val context = LocalContext.current
+
+    model.playing?.let { playing ->
+        PlayerScreen(playing, model.maxHeight, onClose = { model.playing = null })
+        return
+    }
+
+    Scaffold(
+        bottomBar = {
+            NavigationBar {
+                listOf(
+                    "Search" to Icons.Default.Search,
+                    "Downloads" to Icons.Default.Download,
+                    "Settings" to Icons.Default.Settings,
+                ).forEachIndexed { index, (label, icon) ->
+                    NavigationBarItem(
+                        selected = tab == index, onClick = { tab = index },
+                        icon = { Icon(icon, null) }, label = { Text(label) },
+                    )
+                }
+            }
+        },
+    ) { padding ->
+        Box(Modifier.padding(padding).fillMaxSize()) {
+            when (tab) {
+                0 -> SearchTab(model)
+                1 -> DownloadsTab(onPlay = { model.playing = Playing.Local(it.uri, it.name) })
+                else -> SettingsTab(model)
+            }
+        }
+    }
+
+    model.selected?.let { video ->
+        ModalBottomSheet(onDismissRequest = { model.selected = null }) {
+            VideoActions(
+                video,
+                onPlay = {
+                    model.selected = null
+                    model.playing = Playing.Online(video)
+                },
+                onDownload = { quality ->
+                    model.selected = null
+                    DownloadService.add(context, video, quality)
+                    tab = 1
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun SearchTab(model: MainViewModel) {
+    var showFilters by rememberSaveable { mutableStateOf(false) }
+    val focus = LocalFocusManager.current
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(
+                value = model.query,
+                onValueChange = { model.query = it },
+                placeholder = { Text("Search videos") },
+                singleLine = true,
+                modifier = Modifier.weight(1f),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = {
+                    focus.clearFocus()
+                    model.search()
+                }),
+            )
+            IconButton(onClick = { showFilters = true }) {
+                BadgedBox(badge = {
+                    if (model.filters.activeCount > 0) Badge { Text("${model.filters.activeCount}") }
+                }) { Icon(Icons.Default.Tune, "Filters") }
+            }
+        }
+        if (model.loading) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp))
+        model.message?.let {
+            Text(it, Modifier.padding(16.dp), color = MaterialTheme.colorScheme.error)
+        }
+        if (model.searched && !model.loading && model.message == null && model.results.isEmpty()) {
+            Text("No videos match. Try loosening the filters.", Modifier.padding(16.dp))
+        }
+        LazyColumn(Modifier.fillMaxSize()) {
+            items(model.results, key = { it.id }) { video -> VideoRow(video) { model.selected = video } }
+            if (model.searched && !model.loading) item {
+                TextButton(onClick = { model.search(more = true) }, Modifier.fillMaxWidth()) { Text("Load more") }
+            }
+        }
+    }
+    if (showFilters) {
+        FilterSheet(model.filters, onDismiss = { showFilters = false }, onApply = {
+            showFilters = false
+            model.changeFilters(it)
+        })
+    }
+}
+
+@Composable
+private fun VideoRow(video: Video, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(12.dp)) {
+        AsyncImage(
+            model = video.thumbnail, contentDescription = null, contentScale = ContentScale.Crop,
+            modifier = Modifier.width(140.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)),
+        )
+        Column(Modifier.padding(start = 12.dp)) {
+            Text(video.title, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            val details = listOfNotNull(
+                if (video.isLive) "LIVE" else video.durationSeconds?.let(::duration),
+                video.views?.let { "${compact(it)} views" },
+            ).joinToString(" · ")
+            video.channel?.let { Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 1) }
+            Text(details, style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
+@Composable
+private fun VideoActions(video: Video, onPlay: () -> Unit, onDownload: (Quality) -> Unit) {
+    Column(Modifier.padding(bottom = 24.dp)) {
+        Text(video.title, Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.titleMedium)
+        ListItem(
+            headlineContent = { Text("Play") },
+            leadingContent = { Icon(Icons.Default.PlayArrow, null) },
+            modifier = Modifier.clickable(onClick = onPlay),
+        )
+        // A live stream has no end, so there is nothing finished to download.
+        if (!video.isLive) Quality.entries.forEach { quality ->
+            ListItem(
+                headlineContent = { Text("Download ${quality.label}") },
+                leadingContent = {
+                    Icon(if (quality == Quality.AUDIO) Icons.Default.MusicNote else Icons.Default.Download, null)
+                },
+                modifier = Modifier.clickable { onDownload(quality) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun DownloadsTab(onPlay: (Saved) -> Unit) {
+    val context = LocalContext.current
+    val jobs by DownloadService.jobs.collectAsStateWithLifecycle()
+    val finished by DownloadService.finished.collectAsStateWithLifecycle()
+    var deleted by remember { mutableIntStateOf(0) }
+    var saved by remember { mutableStateOf<List<Saved>>(emptyList()) }
+    var toDelete by remember { mutableStateOf<Saved?>(null) }
+    LaunchedEffect(finished, deleted) { saved = withContext(Dispatchers.IO) { Library.list(context) } }
+
+    LazyColumn(Modifier.fillMaxSize()) {
+        items(jobs, key = { it.id }) { job ->
+            ListItem(
+                headlineContent = { Text(job.title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                supportingContent = {
+                    Column {
+                        Text(job.status, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                        if (!job.failed) LinearProgressIndicator(
+                            progress = { job.progress }, modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                },
+                trailingContent = {
+                    Row {
+                        if (job.failed) IconButton(onClick = { DownloadService.retry(context, job) }) {
+                            Icon(Icons.Default.Refresh, "Retry")
+                        }
+                        IconButton(onClick = { DownloadService.cancel(job.id) }) {
+                            Icon(Icons.Default.Close, "Cancel")
+                        }
+                    }
+                },
+            )
+        }
+        items(saved, key = { it.uri.toString() }) { item ->
+            ListItem(
+                headlineContent = { Text(item.name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                supportingContent = { Text(Formatter.formatShortFileSize(context, item.bytes)) },
+                leadingContent = {
+                    Icon(if (item.isAudio) Icons.Default.MusicNote else Icons.Default.Movie, null)
+                },
+                trailingContent = {
+                    IconButton(onClick = { toDelete = item }) { Icon(Icons.Default.Delete, "Delete") }
+                },
+                modifier = Modifier.clickable { onPlay(item) },
+            )
+        }
+        if (jobs.isEmpty() && saved.isEmpty()) item { Text("Nothing downloaded yet.", Modifier.padding(16.dp)) }
+    }
+
+    toDelete?.let { item ->
+        AlertDialog(
+            onDismissRequest = { toDelete = null },
+            title = { Text("Delete this file?") },
+            text = { Text(item.name) },
+            confirmButton = {
+                TextButton(onClick = {
+                    Library.delete(context, item)
+                    deleted++
+                    toDelete = null
+                }) { Text("Delete") }
+            },
+            dismissButton = { TextButton(onClick = { toDelete = null }) { Text("Keep") } },
+        )
+    }
+}
+
+@Composable
+private fun SettingsTab(model: MainViewModel) {
+    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("Playback quality (maximum)", style = MaterialTheme.typography.titleMedium)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(360, 480, 720, 1080).forEach { height ->
+                FilterChip(
+                    selected = model.maxHeight == height,
+                    onClick = { model.changeMaxHeight(height) },
+                    label = { Text("${height}p") },
+                )
+            }
+        }
+        Text("yt-dlp", style = MaterialTheme.typography.titleMedium)
+        Text("If searching, playing or downloading stops working, update yt-dlp first.")
+        Button(onClick = model::updateYtDlp, enabled = model.updateStatus != "Checking…") {
+            Text("Update yt-dlp")
+        }
+        model.updateStatus?.let { Text(it) }
+    }
+}
+
+private fun duration(seconds: Long): String {
+    val h = seconds / 3600
+    val m = seconds % 3600 / 60
+    val s = seconds % 60
+    return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%d:%02d".format(m, s)
+}
+
+private fun compact(n: Long): String = when {
+    n >= 1_000_000_000 -> "%.1fB".format(n / 1e9)
+    n >= 1_000_000 -> "%.1fM".format(n / 1e6)
+    n >= 1_000 -> "%.1fK".format(n / 1e3)
+    else -> "$n"
+}

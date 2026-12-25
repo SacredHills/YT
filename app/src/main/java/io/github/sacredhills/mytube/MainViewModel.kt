@@ -1,0 +1,144 @@
+package io.github.sacredhills.mytube
+
+import android.app.Application
+import android.content.Context
+import android.net.Uri
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import io.github.sacredhills.mytube.core.Feature
+import io.github.sacredhills.mytube.core.Filters
+import io.github.sacredhills.mytube.core.Order
+import io.github.sacredhills.mytube.core.Priority
+import io.github.sacredhills.mytube.core.Search
+import io.github.sacredhills.mytube.core.UploadDate
+import io.github.sacredhills.mytube.core.Video
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job as Task
+import kotlinx.coroutines.launch
+import org.json.JSONArray
+import org.json.JSONObject
+
+sealed interface Playing {
+    val title: String
+    data class Online(val video: Video) : Playing { override val title get() = video.title }
+    data class Local(val uri: Uri, override val title: String) : Playing
+}
+
+class MainViewModel(app: Application) : AndroidViewModel(app) {
+    private val prefs = app.getSharedPreferences("settings", Context.MODE_PRIVATE)
+
+    var query by mutableStateOf("")
+    var filters by mutableStateOf(load())
+        private set
+    var results by mutableStateOf<List<Video>>(emptyList())
+        private set
+    var loading by mutableStateOf(false)
+        private set
+    var message by mutableStateOf<String?>(null)
+        private set
+    var searched by mutableStateOf(false)
+        private set
+    var playing by mutableStateOf<Playing?>(null)
+    var selected by mutableStateOf<Video?>(null)
+    var updateStatus by mutableStateOf<String?>(null)
+        private set
+    var maxHeight by mutableIntStateOf(prefs.getInt("maxHeight", 720))
+        private set
+
+    private var wanted = PAGE
+    private var task: Task? = null
+
+    fun search(more: Boolean = false) {
+        if (query.isBlank()) return
+        wanted = if (more) wanted + PAGE else PAGE
+        if (!more) results = emptyList()
+        searched = true
+        launchLoading { results = YtDlp.search(getApplication(), query, filters, wanted) }
+    }
+
+    fun openShared(text: String) {
+        val id = Search.videoId(text)
+        if (id == null) {
+            query = text.trim()
+            search()
+            return
+        }
+        launchLoading { selected = YtDlp.info(getApplication(), id) }
+    }
+
+    private fun launchLoading(block: suspend () -> Unit) {
+        task?.cancel()
+        message = null
+        loading = true
+        val new = viewModelScope.launch {
+            try {
+                block()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                message = e.message?.lineSequence()?.lastOrNull { it.startsWith("ERROR") }
+                    ?: e.message ?: "Something went wrong"
+            }
+        }
+        task = new
+        new.invokeOnCompletion { if (task === new) loading = false }
+    }
+
+    fun changeFilters(new: Filters) {
+        if (new == filters) return
+        filters = new
+        save(new)
+        if (searched) search()
+    }
+
+    fun changeMaxHeight(height: Int) {
+        maxHeight = height
+        prefs.edit().putInt("maxHeight", height).apply()
+    }
+
+    fun updateYtDlp() {
+        updateStatus = "Checking…"
+        viewModelScope.launch {
+            updateStatus = try {
+                YtDlp.update(getApplication())
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                "Update failed: ${e.message}"
+            }
+        }
+    }
+
+    private fun save(f: Filters) {
+        val o = JSONObject()
+            .put("priority", f.priority.name).put("uploadDate", f.uploadDate.name).put("order", f.order.name)
+            .put("features", JSONArray(f.features.map { it.name })).put("hideShorts", f.hideShorts)
+            .putOpt("minMinutes", f.minMinutes).putOpt("maxMinutes", f.maxMinutes).putOpt("minViews", f.minViews)
+            .put("only", f.onlyChannels).put("blockedChannels", f.blockedChannels).put("words", f.blockedWords)
+        prefs.edit().putString("filters", o.toString()).apply()
+    }
+
+    private fun load(): Filters = runCatching {
+        val o = JSONObject(prefs.getString("filters", null)!!)
+        val features = o.getJSONArray("features")
+        Filters(
+            priority = Priority.valueOf(o.getString("priority")),
+            uploadDate = UploadDate.valueOf(o.getString("uploadDate")),
+            order = Order.valueOf(o.getString("order")),
+            features = (0 until features.length()).map { Feature.valueOf(features.getString(it)) }.toSet(),
+            hideShorts = o.getBoolean("hideShorts"),
+            minMinutes = if (o.has("minMinutes")) o.getInt("minMinutes") else null,
+            maxMinutes = if (o.has("maxMinutes")) o.getInt("maxMinutes") else null,
+            minViews = if (o.has("minViews")) o.getLong("minViews") else null,
+            onlyChannels = o.getString("only"),
+            blockedChannels = o.getString("blockedChannels"),
+            blockedWords = o.getString("words"),
+        )
+    }.getOrDefault(Filters())
+
+    private companion object { const val PAGE = 20 }
+}
