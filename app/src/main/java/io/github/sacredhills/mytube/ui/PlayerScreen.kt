@@ -54,6 +54,7 @@ import io.github.sacredhills.mytube.core.Source
 import io.github.sacredhills.mytube.core.Storyboard
 import io.github.sacredhills.mytube.core.Stream
 import io.github.sacredhills.mytube.core.Video
+import io.github.sacredhills.mytube.core.age
 import io.github.sacredhills.mytube.ChunkedDataSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -319,6 +320,13 @@ fun PlayerScreen(
         }
         if (!immersive) Column(Modifier.padding(16.dp)) {
             Text(playing.title, color = Color.White, style = MaterialTheme.typography.titleMedium)
+            online?.let { video ->
+                val facts = listOfNotNull(
+                    video.channel, video.views?.let { "${compact(it)} views" },
+                    age(video.timestamp)?.let { "Uploaded $it" },
+                ).joinToString(" · ")
+                if (facts.isNotEmpty()) Text(facts, color = Color.Gray, style = MaterialTheme.typography.bodySmall)
+            }
             if (embedId != null) Row(verticalAlignment = Alignment.CenterVertically) {
                 ScreenButtons()
                 TextButton(onClick = { embedProblem = "you switched" }) { Text("Use the app's player") }

@@ -1,10 +1,14 @@
 package io.github.sacredhills.mytube
 
+import io.github.sacredhills.mytube.core.Filters
 import io.github.sacredhills.mytube.core.Followed
+import io.github.sacredhills.mytube.core.age
 import io.github.sacredhills.mytube.core.History
 import io.github.sacredhills.mytube.core.InnerTube
 import io.github.sacredhills.mytube.core.Video
 import io.github.sacredhills.mytube.core.Watched
+import java.net.HttpURLConnection
+import java.net.URL
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
@@ -33,6 +37,32 @@ class HistoryTest {
         assertEquals(searches, History.decodeSearches(History.encodeSearches(searches)))
         val followed = listOf(Followed("UC1", "One"))
         assertEquals(followed, History.decodeFollowed(History.encodeFollowed(followed)))
+    }
+
+    @Test fun tellsHowLongAgo() {
+        assertEquals("1 day ago", age(1_000, 1_000 + 86_400))
+        assertEquals("3 weeks ago", age(1_000, 1_000 + 3 * 604_800))
+        assertEquals(null, age(null, 5))
+        val now = 100_000_000L
+        assertEquals(now - 2 * 2_592_000, InnerTube.since("2mo ago", now))
+        assertEquals(now - 120, InnerTube.since("2m ago", now))
+        assertEquals(now - 17L * 31_536_000, InnerTube.since("17y ago", now))
+        assertEquals(now - 3 * 604_800, InnerTube.since("Streamed 3 weeks ago", now))
+    }
+
+    @Test fun liveDates() {
+        assumeTrue(System.getenv("LIVE_YOUTUBE") != null)
+        val related = InnerTube.related("dQw4w9WgXcQ")
+        println("LIVE dates related: ${related.count { it.timestamp != null }}/${related.size}, views ${related.count { it.views != null }}")
+        val found = InnerTube.search("cat", Filters()).videos
+        println("LIVE dates search: ${found.count { it.timestamp != null }}/${found.size}")
+        // What the related list actually says, for reading dates and view counts.
+        val c = URL("https://www.youtube.com/youtubei/v1/next?prettyPrint=false").openConnection() as HttpURLConnection
+        c.doOutput = true
+        c.setRequestProperty("Content-Type", "application/json")
+        c.outputStream.use { it.write("""{"context":{"client":{"clientName":"WEB","clientVersion":"2.20260708.00.00","hl":"en","gl":"US"}},"videoId":"dQw4w9WgXcQ"}""".toByteArray()) }
+        val body = c.inputStream.bufferedReader().use { it.readText() }
+        println("LIVE dates raw: " + Regex("\"metadataParts\":.{0,300}").findAll(body).take(3).joinToString(" || ") { it.value })
     }
 
     @Test fun liveRelatedVideos() {

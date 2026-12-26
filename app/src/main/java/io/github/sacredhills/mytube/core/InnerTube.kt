@@ -448,15 +448,17 @@ object InnerTube {
 
     /** "Streamed 3 weeks ago" to an approximate Unix time. */
     fun since(text: String?, now: Long): Long? {
-        val match = Regex("(\\d+)\\s+(second|minute|hour|day|week|month|year)s?\\s+ago").find(text ?: return null)
-            ?: return null
-        val unit = when (match.groupValues[2]) {
-            "second" -> 1L
-            "minute" -> 60L
-            "hour" -> 3_600L
-            "day" -> 86_400L
-            "week" -> 604_800L
-            "month" -> 2_592_000L
+        // Some lists spell it out ("3 weeks ago") and others shorten it ("3w ago", "5mo ago").
+        val match = Regex("(\\d+)\\s*(seconds?|secs?|s|minutes?|mins?|months?|mo|m|hours?|hrs?|h|days?|d|weeks?|wks?|w|years?|yrs?|y)\\s+ago")
+            .find(text ?: return null) ?: return null
+        val word = match.groupValues[2]
+        val unit = when {
+            word.startsWith("mo") -> 2_592_000L
+            word.startsWith("m") -> 60L
+            word.startsWith("s") -> 1L
+            word.startsWith("h") -> 3_600L
+            word.startsWith("d") -> 86_400L
+            word.startsWith("w") -> 604_800L
             else -> 31_536_000L
         }
         return now - match.groupValues[1].toLong() * unit

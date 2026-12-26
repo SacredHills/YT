@@ -22,6 +22,7 @@ import io.github.sacredhills.mytube.Previews
 import io.github.sacredhills.mytube.core.Source
 import io.github.sacredhills.mytube.core.Storyboard
 import io.github.sacredhills.mytube.core.Video
+import io.github.sacredhills.mytube.core.age
 
 @Composable
 fun VideoRow(video: Video, onClick: () -> Unit) {
@@ -32,9 +33,9 @@ fun VideoRow(video: Video, onClick: () -> Unit) {
             val details = listOfNotNull(
                 video.source.label.takeIf { video.source != Source.YOUTUBE },
                 "Short".takeIf { video.isShort },
-                video.channel, video.views?.let { "${compact(it)} views" },
+                video.channel, video.views?.let { "${compact(it)} views" }, age(video.timestamp),
             ).joinToString(" · ")
-            Text(details, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(details, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }
 }
