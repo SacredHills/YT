@@ -70,6 +70,28 @@ class InnerTubeTest {
         assertTrue(second.videos.isNotEmpty())
     }
 
+    @Test fun readsSortButtons() {
+        val json = """{"contents":{"twoColumnBrowseResultsRenderer":{"tabs":[{"tabRenderer":{"content":{"richGridRenderer":{"contents":[],
+            "header":{"chipBarViewModel":{"chips":[
+            {"chipViewModel":{"text":"Latest","selected":true,"tapCommand":{"innertubeCommand":{"continuationCommand":{"token":"a"}}}}},
+            {"chipViewModel":{"text":"Popular","tapCommand":{"innertubeCommand":{"continuationCommand":{"token":"b"}}}}}]}}}}}}]}}}"""
+        val sorts = InnerTube.parseChannel(json, "UC1", 0).sorts
+        assertEquals(listOf("Latest" to "a", "Popular" to "b"), sorts.map { it.label to it.token })
+        assertTrue(sorts.first().selected)
+    }
+
+    @Test fun liveChannelSorting() {
+        assumeTrue(System.getenv("LIVE_YOUTUBE") != null)
+        for (shorts in listOf(false, true)) {
+            val first = InnerTube.channel("UCX6OQ3DkcsbYNE6H8uQQuVA", shorts = shorts)
+            println("LIVE sort buttons shorts=$shorts: ${first.sorts.map { it.label to it.selected }}")
+            first.sorts.drop(1).forEach { sort ->
+                val page = InnerTube.channel("UCX6OQ3DkcsbYNE6H8uQQuVA", sort.token, shorts)
+                println("LIVE sorted ${sort.label}: ${page.videos.size} more=${page.next != null} ${page.videos.take(3).map { it.title to it.views }}")
+            }
+        }
+    }
+
     @Test fun readsShelvesAndShorts() {
         val json = """{"contents":{"twoColumnSearchResultsRenderer":{"primaryContents":{"sectionListRenderer":{"contents":[
             {"itemSectionRenderer":{"contents":[

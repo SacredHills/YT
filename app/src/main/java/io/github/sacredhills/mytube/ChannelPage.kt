@@ -11,6 +11,7 @@ import io.github.sacredhills.mytube.core.channelIdFor
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -35,14 +36,33 @@ class ChannelPage(private val from: Video, private val scope: CoroutineScope) {
         var loaded by mutableStateOf(false)
             private set
 
+        var sorts by mutableStateOf<List<InnerTube.Sort>>(emptyList())
+            private set
+        var sort by mutableStateOf<String?>(null)
+            private set
+
         val listState = LazyListState()
         private var token: String? = null
+        private var task: Job? = null
+
+        /** Starts the list again in the chosen order. */
+        fun order(chosen: InnerTube.Sort) {
+            if (chosen.label == sort) return
+            task?.cancel()
+            loading = false
+            sort = chosen.label
+            videos = emptyList()
+            hasMore = false
+            token = chosen.token
+            listState.requestScrollToItem(0)
+            load()
+        }
 
         fun load() {
             if (loading) return
             loading = true
             error = null
-            scope.launch {
+            task = scope.launch {
                 try {
                     val page = withContext(Dispatchers.IO) {
                         val channel = id ?: channelIdFor(from.id) ?: error("Could not find this video's channel")
@@ -53,6 +73,10 @@ class ChannelPage(private val from: Video, private val scope: CoroutineScope) {
                     page.videos.firstOrNull()?.channel?.let { name = it }
                     token = page.next
                     hasMore = page.next != null
+                    if (sorts.isEmpty()) {
+                        sorts = page.sorts
+                        sort = (page.sorts.firstOrNull { it.selected } ?: page.sorts.firstOrNull())?.label
+                    }
                     loaded = true
                 } catch (e: CancellationException) {
                     throw e

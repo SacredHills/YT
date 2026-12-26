@@ -63,7 +63,20 @@ class SourcesTest {
         val result = runCatching {
             val video = Sources.search(source, query, 1).videos.first()
             val started = System.currentTimeMillis()
-            val stream = Fast.stream(video.url, 720) ?: return@runCatching "no direct address for ${video.url}"
+            val stream = Fast.stream(video.url, 720) ?: run {
+                for (address in listOf(
+                    "https://api.bilibili.com/x/web-interface/view?bvid=${video.id}",
+                    "https://api.bilibili.com/x/player/playurl?bvid=${video.id}&cid=1&platform=html5&qn=64",
+                )) {
+                    val c = URL(address).openConnection() as HttpURLConnection
+                    c.setRequestProperty("User-Agent", "Mozilla/5.0 Chrome/130.0")
+                    c.setRequestProperty("Referer", "https://www.bilibili.com/")
+                    c.setRequestProperty("Cookie", "buvid3=${Sources.visitor}")
+                    val body = (if (c.responseCode < 400) c.inputStream else c.errorStream)?.bufferedReader()?.readText()
+                    println("LIVE address detail: ${c.responseCode} ${body?.take(150)}")
+                }
+                return@runCatching "no direct address for ${video.url}"
+            }
             val took = System.currentTimeMillis() - started
             val connection = URL(stream.videoUrl).openConnection() as HttpURLConnection
             stream.headers.forEach { (name, value) -> connection.setRequestProperty(name, value) }

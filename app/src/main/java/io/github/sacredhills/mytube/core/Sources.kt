@@ -14,7 +14,7 @@ object Sources {
 
     private const val SIZE = 20
     private const val BROWSER = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/130.0 Safari/537.36"
-    private val visitor = "${UUID.randomUUID()}infoc" // Bilibili refuses searches without one
+    val visitor = "${UUID.randomUUID()}infoc" // Bilibili refuses searches without one
 
     /** Page numbers start at 1. Blocking. */
     fun search(source: Source, query: String, page: Int): Page {

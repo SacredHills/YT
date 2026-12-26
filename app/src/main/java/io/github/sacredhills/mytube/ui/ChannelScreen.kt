@@ -2,6 +2,8 @@ package io.github.sacredhills.mytube.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -35,12 +37,20 @@ fun ChannelScreen(page: ChannelPage, onBack: () -> Unit, onSelect: (Video) -> Un
         }
         val feed = page.feed
         val shorts = page.tab == 1
+        if (feed.sorts.isNotEmpty()) Row(
+            Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            feed.sorts.forEach { sort ->
+                FilterChip(selected = feed.sort == sort.label, onClick = { feed.order(sort) }, label = { Text(sort.label) })
+            }
+        }
         if (feed.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
         feed.error?.let {
             Text(it, Modifier.padding(16.dp), color = MaterialTheme.colorScheme.error)
             TextButton(onClick = feed::load) { Text("Try again") }
         }
-        if (feed.loaded && feed.videos.isEmpty()) {
+        if (feed.loaded && !feed.loading && feed.videos.isEmpty()) {
             Text(if (shorts) "This channel has no Shorts." else "This channel has no videos.", Modifier.padding(16.dp))
         }
         // Shorts are tall, so they sit two to a row.

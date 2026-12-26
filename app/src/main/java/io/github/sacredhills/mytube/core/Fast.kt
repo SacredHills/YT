@@ -25,13 +25,15 @@ object Fast {
 
     private fun bilibili(id: String, maxHeight: Int): Stream? {
         val headers = mapOf("User-Agent" to BROWSER, "Referer" to "https://www.bilibili.com/")
-        val view = JSONObject(request("https://api.bilibili.com/x/web-interface/view?bvid=$id", headers).first)
+        // The questions need the same visitor cookie that searching does; the video itself does not.
+        val asking = headers + ("Cookie" to "buvid3=${Sources.visitor}")
+        val view = JSONObject(request("https://api.bilibili.com/x/web-interface/view?bvid=$id", asking).first)
         val cid = view.getJSONObject("data").getLong("cid")
         // The player meant for web pages on phones hands out one ordinary MP4, no sign-in or signature.
         val quality = if (maxHeight >= 720) 64 else 32
         val answer = request(
             "https://api.bilibili.com/x/player/playurl?bvid=$id&cid=$cid&platform=html5&high_quality=1&qn=$quality",
-            headers,
+            asking,
         ).first
         return parseBilibili(answer, headers)
     }

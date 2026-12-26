@@ -11,7 +11,10 @@ import org.json.JSONObject
  * on the phone for every search. Pure Kotlin, so it can be tested off the phone.
  */
 object InnerTube {
-    data class Page(val videos: List<Video>, val next: String?)
+    data class Page(val videos: List<Video>, val next: String?, val sorts: List<Sort> = emptyList())
+
+    /** A way of ordering a channel's uploads, as YouTube offers it. */
+    data class Sort(val label: String, val token: String, val selected: Boolean)
 
     /** Set while the user is signed in. Used for searching and channels, not for playing. */
     @Volatile var login: Login? = null
@@ -235,10 +238,14 @@ object InnerTube {
     fun parseChannel(json: String, channelId: String, now: Long): Page {
         val root = JSONObject(json)
         val name = root.path("metadata", "channelMetadataRenderer")?.optString("title")?.ifBlank { null }
-        val items = root.path("contents", "twoColumnBrowseResultsRenderer")?.optJSONArray("tabs")?.objects()
-            ?.firstNotNullOfOrNull { it.path("tabRenderer", "content", "richGridRenderer")?.optJSONArray("contents") }
-            ?: root.optJSONArray("onResponseReceivedActions")?.optJSONObject(0)
-                ?.optJSONObject("appendContinuationItemsAction")?.optJSONArray("continuationItems")
+        val grid = root.path("contents", "twoColumnBrowseResultsRenderer")?.optJSONArray("tabs")?.objects()
+            ?.firstNotNullOfOrNull { it.path("tabRenderer", "content", "richGridRenderer") }
+        // Later pages only append; a change of order replaces the list, sent as a "reload".
+        val items = grid?.optJSONArray("contents")
+            ?: root.optJSONArray("onResponseReceivedActions")?.objects()?.flatMap {
+                (it.optJSONObject("appendContinuationItemsAction") ?: it.optJSONObject("reloadContinuationItemsCommand"))
+                    ?.optJSONArray("continuationItems")?.objects().orEmpty()
+            }?.takeIf { it.isNotEmpty() }?.let { JSONArray(it) }
         if (items == null) {
             // A channel without uploads has no Videos tab.
             if (name != null) return Page(emptyList(), null)
@@ -257,7 +264,29 @@ object InnerTube {
             item.path("continuationItemRenderer", "continuationEndpoint", "continuationCommand")
                 ?.optString("token")?.takeIf { it.isNotBlank() }?.let { next = it }
         }
-        return Page(videos.distinctBy { it.id }, next)
+        return Page(videos.distinctBy { it.id }, next, parseSorts(grid?.opt("header")))
+    }
+
+    /** The "Latest / Popular / Oldest" buttons, which YouTube has drawn in several ways. */
+    private fun parseSorts(header: Any?): List<Sort> {
+        val sorts = mutableListOf<Sort>()
+        for (kind in listOf("chipViewModel", "chipCloudChipRenderer", "listItemViewModel")) {
+            collect(header, kind) { button ->
+                val label = text(button.optJSONObject("text"))
+                    ?: button.optJSONObject("text")?.optString("content")?.ifBlank { null }
+                    ?: button.optString("text").takeIf { it.isNotBlank() && !it.startsWith("{") }
+                    ?: button.path("title")?.optString("content")?.ifBlank { null }
+                var token: String? = null
+                collect(button, "continuationCommand") { command ->
+                    if (token == null) token = command.optString("token").ifBlank { null }
+                }
+                val found = token
+                if (label != null && found != null) {
+                    sorts += Sort(label, found, button.optBoolean("selected") || button.optBoolean("isSelected"))
+                }
+            }
+        }
+        return sorts.distinctBy { it.label }
     }
 
     private fun directResult(item: JSONObject, now: Long): List<Video> = listOfNotNull(
