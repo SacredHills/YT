@@ -53,9 +53,13 @@ import io.github.sacredhills.mytube.core.Source
 import io.github.sacredhills.mytube.core.Storyboard
 import io.github.sacredhills.mytube.core.Stream
 import io.github.sacredhills.mytube.core.Video
+import io.github.sacredhills.mytube.ChunkedDataSource
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+
+private const val STALL_MS = 7_000L
 
 @OptIn(UnstableApi::class)
 @Composable
@@ -75,6 +79,7 @@ fun PlayerScreen(
     var loading by remember { mutableStateOf(true) }
     var quick by remember(playing) { mutableStateOf(false) }
     var why by remember(playing) { mutableStateOf<String?>(null) }
+    var stalled by remember(playing) { mutableStateOf(false) }
     var storyboard by remember(playing) { mutableStateOf<Storyboard?>(null) }
     var scrub by remember { mutableStateOf<Long?>(null) }
     var fullscreen by remember { mutableStateOf(false) }
@@ -120,9 +125,27 @@ fun PlayerScreen(
         }
     }
 
+    // Sometimes an address is given but the video never comes. Don't sit there: try the next way.
+    LaunchedEffect(playing, attempt, loading, loadedIn) {
+        if (playing !is Playing.Online || !loading || loadedIn == null || error != null) return@LaunchedEffect
+        delay(STALL_MS)
+        val choices = Streams.choices(maxHeight)
+        if (attempt == 0 && attempt < choices.lastIndex) {
+            Streams.forget(playing.video.url, choices[attempt])
+            resumeAt = player.currentPosition
+            stalled = true
+            loadedIn = null
+            attempt++
+        }
+    }
+
     LaunchedEffect(playing, attempt) {
         error = null
         loading = true
+        loadedIn = null
+        // Stop the earlier try from carrying on while the new address is worked out.
+        player.stop()
+        player.clearMediaItems()
         try {
             when (playing) {
                 is Playing.Local -> player.setMediaItem(MediaItem.fromUri(playing.uri))
@@ -260,7 +283,8 @@ fun PlayerScreen(
             }
             loadedIn?.let {
                 Text(
-                    "Address found in %.1f s ".format(it / 1000.0) + if (quick) "(direct)" else "(yt-dlp)" + why?.let { reason -> "\nDirect way refused: $reason" }.orEmpty(),
+                    "Address found in %.1f s ".format(it / 1000.0) + if (quick) "(direct)" else "(yt-dlp)" + why?.let { reason -> "\nDirect way refused: $reason" }.orEmpty() +
+                        if (stalled) "\nThe direct video stalled, so this is the second try." else "",
                     color = Color.Gray,
                     style = MaterialTheme.typography.bodySmall)
             }
@@ -290,7 +314,7 @@ private fun setStream(player: ExoPlayer, stream: Stream) {
         .setAllowCrossProtocolRedirects(true)
         .setDefaultRequestProperties(stream.headers)
     stream.headers["User-Agent"]?.let { http.setUserAgent(it) }
-    val factory = DefaultMediaSourceFactory(http)
+    val factory = DefaultMediaSourceFactory(ChunkedDataSource.Factory(http))
     val video = factory.createMediaSource(MediaItem.fromUri(stream.videoUrl))
     val audio = stream.audioUrl
     player.setMediaSource(
