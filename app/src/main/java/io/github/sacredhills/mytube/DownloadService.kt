@@ -12,6 +12,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import com.yausername.youtubedl_android.YoutubeDL
+import com.yausername.youtubedl_android.YoutubeDLException
 import com.yausername.youtubedl_android.YoutubeDLRequest
 import io.github.sacredhills.mytube.core.Formats
 import io.github.sacredhills.mytube.core.Quality
@@ -90,7 +91,7 @@ class DownloadService : Service() {
             else request.addOption("--merge-output-format", "mp4")
 
             var shown = -1
-            YoutubeDL.getInstance().execute(request, job.id) { percent, eta, _ ->
+            val progress: (Float, Long, String) -> Unit = { percent, eta, _ ->
                 val p = percent.coerceIn(0f, 100f)
                 if (p.toInt() != shown) {
                     shown = p.toInt()
@@ -98,6 +99,18 @@ class DownloadService : Service() {
                     set(job.id) { it.copy(progress = p / 100f, status = status) }
                     getSystemService(NotificationManager::class.java)
                         .notify(NOTIFICATION, notification(job.title, shown))
+                }
+            }
+            try {
+                YoutubeDL.getInstance().execute(request, job.id, progress)
+            } catch (e: YoutubeDLException) {
+                val cookies = if (Account.couldHelp(e)) Account.cookieFile(this) else null
+                if (cookies == null) throw e
+                try {
+                    request.addOption("--cookies", cookies.absolutePath)
+                    YoutubeDL.getInstance().execute(request, job.id, progress)
+                } finally {
+                    cookies.delete()
                 }
             }
             if (jobs.value.none { it.id == job.id }) return

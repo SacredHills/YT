@@ -11,6 +11,7 @@ import io.github.sacredhills.mytube.core.Stream
 import io.github.sacredhills.mytube.core.Video
 import java.io.File
 import java.util.UUID
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
@@ -76,11 +77,27 @@ object YtDlp {
         return Search.apply(Search.parse(run(context, request)), filters)
     }
 
-    suspend fun stream(context: Context, url: String, format: String): Stream {
+    suspend fun stream(context: Context, url: String, format: String): Stream = try {
+        stream(context, url, format, null)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        // The account is only brought in for videos that refuse signed-out visitors.
+        val cookies = if (Account.couldHelp(e)) Account.cookieFile(context) else null
+        if (cookies == null) throw e
+        try {
+            stream(context, url, format, cookies)
+        } finally {
+            cookies.delete()
+        }
+    }
+
+    private suspend fun stream(context: Context, url: String, format: String, cookies: File?): Stream {
         val request = YoutubeDLRequest(url)
             .addOption("--dump-json")
             .addOption("--no-playlist")
             .addOption("-f", format)
+        cookies?.let { request.addOption("--cookies", it.absolutePath) }
         return Formats.parseStream(run(context, request))
     }
 

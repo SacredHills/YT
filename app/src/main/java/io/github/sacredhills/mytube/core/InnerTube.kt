@@ -13,6 +13,12 @@ import org.json.JSONObject
 object InnerTube {
     data class Page(val videos: List<Video>, val next: String?)
 
+    /** Set while the user is signed in. Used for searching and channels, not for playing. */
+    @Volatile var login: Login? = null
+
+    /** Whether YouTube treated the last signed-in request as signed in; null before there is one. */
+    @Volatile var accepted: Boolean? = null
+
     private const val API = "https://www.youtube.com/youtubei/v1/"
     /** Selects a channel's "Videos" tab, which leaves out Shorts and past streams. */
     private const val VIDEOS_TAB = "EgZ2aWRlb3PyBgQKAjoA"
@@ -29,7 +35,7 @@ object InnerTube {
         }
         // Grouped rows do not follow YouTube's own filters, so leave them out when one is on.
         val plain = filters.uploadDate == UploadDate.ANY && filters.features.isEmpty()
-        val response = post("search", body)
+        val response = postAsUser("search", body)
         rememberVisitor(response)
         return parse(response, now(), shelves = plain, shorts = !filters.hideShorts)
     }
@@ -39,7 +45,7 @@ object InnerTube {
         val body = request()
         if (token != null) body.put("continuation", token)
         else body.put("browseId", channelId).put("params", VIDEOS_TAB)
-        return parseChannel(post("browse", body), channelId, now())
+        return parseChannel(postAsUser("browse", body), channelId, now())
     }
 
     /** The channel id behind an address such as youtube.com/@name. Blocking. */
@@ -138,6 +144,26 @@ object InnerTube {
             .put("hl", "en").put("gl", "US")
         return JSONObject().put("context", JSONObject().put("client", client))
     }
+
+    /** Sends the sign-in along when there is one. A sign-in that fails must not break searching. */
+    private fun postAsUser(path: String, body: JSONObject): String {
+        val user = login ?: return post(path, body)
+        val headers = mapOf(
+            "Cookie" to user.cookieHeader,
+            "Authorization" to user.authorization(now()),
+            "X-Origin" to Login.ORIGIN,
+            "X-Goog-AuthUser" to "0",
+        )
+        return try {
+            post(path, body, headers).also { accepted = saysSignedIn(it) }
+        } catch (e: IOException) {
+            accepted = false
+            post(path, body)
+        }
+    }
+
+    fun saysSignedIn(response: String): Boolean =
+        Regex("\"logged_in\"\\s*,\\s*\"value\"\\s*:\\s*\"1\"").containsMatchIn(response)
 
     private fun post(path: String, body: JSONObject, headers: Map<String, String> = emptyMap()): String {
         val connection = URL("$API$path?prettyPrint=false").openConnection() as HttpURLConnection

@@ -45,6 +45,11 @@ class InnerTubeTest {
         assertNull(InnerTube.parsePlayer("""{"playabilityStatus":{"status":"LOGIN_REQUIRED"}}""", 720))
     }
 
+    @Test fun noticesWhetherYouTubeAcceptedTheSignIn() {
+        assertTrue(InnerTube.saysSignedIn("""{"params":[{"key": "logged_in", "value": "1"}]}"""))
+        assertTrue(!InnerTube.saysSignedIn("""{"params":[{"key":"logged_in","value":"0"}]}"""))
+    }
+
     @Test fun readsShelvesAndShorts() {
         val json = """{"contents":{"twoColumnSearchResultsRenderer":{"primaryContents":{"sectionListRenderer":{"contents":[
             {"itemSectionRenderer":{"contents":[

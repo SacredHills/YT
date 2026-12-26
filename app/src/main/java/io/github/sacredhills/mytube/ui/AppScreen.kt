@@ -22,8 +22,14 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import android.content.Intent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.sacredhills.mytube.DownloadService
+import io.github.sacredhills.mytube.LoginActivity
 import io.github.sacredhills.mytube.Library
 import io.github.sacredhills.mytube.MainViewModel
 import io.github.sacredhills.mytube.Playing
@@ -279,7 +285,31 @@ private fun DownloadsTab(onPlay: (Saved) -> Unit) {
 
 @Composable
 private fun SettingsTab(model: MainViewModel) {
-    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    val here = LocalContext.current
+    val pickCookies = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        uri?.let(model::importCookies)
+    }
+    // Runs again on returning from the sign-in screen.
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { model.accountChanged() }
+    Column(
+        Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text("YouTube account", style = MaterialTheme.typography.titleMedium)
+        if (model.signedIn) {
+            Text("Signed in. Used for search and channels, and for videos that require it.")
+            Button(onClick = model::signOut) { Text("Sign out") }
+        } else {
+            Text(
+                "Using an account with apps like this can get it suspended, so consider a spare one."
+            )
+            Button(onClick = { here.startActivity(Intent(here, LoginActivity::class.java)) }) {
+                Text("Sign in with Google")
+            }
+            TextButton(onClick = { pickCookies.launch(arrayOf("*/*")) }) { Text("Import cookies.txt instead") }
+        }
+        model.accountNote?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+
         Text("Playback quality (maximum)", style = MaterialTheme.typography.titleMedium)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(360, 480, 720, 1080).forEach { height ->

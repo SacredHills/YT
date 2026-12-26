@@ -12,6 +12,8 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.sacredhills.mytube.core.Feature
 import io.github.sacredhills.mytube.core.Filters
+import io.github.sacredhills.mytube.core.InnerTube
+import io.github.sacredhills.mytube.core.Login
 import io.github.sacredhills.mytube.core.Order
 import io.github.sacredhills.mytube.core.Priority
 import io.github.sacredhills.mytube.core.Search
@@ -20,6 +22,8 @@ import io.github.sacredhills.mytube.core.UploadDate
 import io.github.sacredhills.mytube.core.Video
 import io.github.sacredhills.mytube.core.VideoList
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Job as Task
 import kotlinx.coroutines.launch
 import org.json.JSONArray
@@ -35,6 +39,45 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val prefs = app.getSharedPreferences("settings", Context.MODE_PRIVATE)
 
     var query by mutableStateOf("")
+    var signedIn by mutableStateOf(InnerTube.login != null)
+        private set
+    var accountNote by mutableStateOf<String?>(null)
+        private set
+
+    /** Picks up a sign-in or sign-out, and searches again so the results match. */
+    fun accountChanged() {
+        val now = InnerTube.login != null
+        val changed = now != signedIn
+        signedIn = now
+        accountNote = when (InnerTube.accepted) {
+            true -> "YouTube accepted the sign-in on the last search."
+            false -> "YouTube did not accept the sign-in on the last search. Sign out and in again."
+            null -> if (now) "Search for something, then come back to check the sign-in worked." else null
+        }
+        if (changed && searched) search()
+    }
+
+    fun signOut() {
+        Account.signOut(getApplication())
+        accountChanged()
+    }
+
+    fun importCookies(uri: Uri) {
+        viewModelScope.launch {
+            val login = withContext(Dispatchers.IO) {
+                runCatching {
+                    getApplication<Application>().contentResolver.openInputStream(uri)?.bufferedReader()
+                        ?.use { Login.fromCookiesTxt(it.readText()) }
+                }.getOrNull()
+            }
+            if (login == null) {
+                accountNote = "That file has no signed-in YouTube cookies."
+            } else {
+                Account.save(getApplication(), login)
+                accountChanged()
+            }
+        }
+    }
     var tab by mutableIntStateOf(0)
     var channel by mutableStateOf<ChannelPage?>(null)
         private set
