@@ -1,0 +1,27 @@
+name: Temporary load timing
+on:
+  push:
+    branches: [tmp-load-timing]
+permissions:
+  contents: read
+jobs:
+  timing:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          pip install -q -U "yt-dlp[default]"; yt-dlp --version
+          F='bv*[height<=720][vcodec^=avc1]+ba[ext=m4a]/b[height<=720]/b'
+          for video in jNQXAC9IVRw aqz-KE-bpKQ; do
+            for mode in default "youtube:player_client=visionos" "youtube:player_client=visionos;player_skip=webpage,configs"; do
+              extra=(); [ "$mode" != default ] && extra=(--extractor-args "$mode")
+              start=$(date +%s%3N)
+              yt-dlp --no-cache-dir --js-runtimes node -f "$F" --dump-json --no-playlist "${extra[@]}" https://www.youtube.com/watch?v=$video > out.json 2> err.txt
+              code=$?
+              echo "RESULT $video [$mode] exit=$code ms=$(( $(date +%s%3N) - start ))"
+              if [ $code = 0 ]; then
+                jq -r '"RESULT   picked=\([.requested_formats[]? | "\(.format_id):\(.protocol):\(.height)"] | join(",")) single=\(.format_id) storyboards=\([.formats[] | select(.format_note=="storyboard") | "\(.format_id) \(.width)x\(.height) \(.columns)x\(.rows) n=\(.fragments|length)"] | join("; "))"' out.json
+              else
+                grep -E "ERROR|WARNING" err.txt | head -3 | sed 's/^/RESULT   /'
+              fi
+            done
+          done
