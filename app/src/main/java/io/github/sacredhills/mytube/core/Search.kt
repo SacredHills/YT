@@ -60,6 +60,7 @@ data class Video(
     val timestamp: Long?,
     val thumbnail: String,
     val isLive: Boolean,
+    val channelId: String? = null,
 ) {
     val url: String get() = "https://www.youtube.com/watch?v=$id"
 }
@@ -127,6 +128,7 @@ object Search {
             timestamp = o.number("timestamp"),
             thumbnail = thumbnail,
             isLive = live,
+            channelId = o.text("channel_id"),
         )
     }
 

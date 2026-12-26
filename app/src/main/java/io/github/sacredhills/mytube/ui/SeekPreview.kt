@@ -28,7 +28,7 @@ import kotlinx.coroutines.withContext
 
 /** The picture and time shown above the timeline while dragging it. */
 @Composable
-fun BoxScope.SeekPreview(position: Long, duration: Long, storyboard: Storyboard?, file: Uri?) {
+fun BoxScope.SeekPreview(position: Long, duration: Long, storyboard: Storyboard?, file: Uri?, landscape: Boolean) {
     val picture = when {
         storyboard != null -> storyboardFrame(storyboard, position)
         file != null -> fileFrame(file, position)
@@ -36,13 +36,15 @@ fun BoxScope.SeekPreview(position: Long, duration: Long, storyboard: Storyboard?
     }
     val across = if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0.5f
     Column(
-        Modifier.align(BiasAlignment(across * 2 - 1, 1f)).padding(start = 8.dp, end = 8.dp, bottom = 72.dp),
+        Modifier.align(BiasAlignment(across * 2 - 1, 1f)).padding(start = 8.dp, end = 8.dp, bottom = 64.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         picture?.let {
             Image(
                 it.asImageBitmap(), null, contentScale = ContentScale.Fit,
-                modifier = Modifier.size(160.dp, 90.dp).background(Color.Black),
+                modifier = Modifier
+                    .size(if (landscape) 320.dp else 240.dp, if (landscape) 180.dp else 135.dp)
+                    .background(Color.Black),
             )
         }
         Text(duration(position / 1000), Modifier.background(Color.Black).padding(horizontal = 6.dp), color = Color.White)
@@ -51,7 +53,7 @@ fun BoxScope.SeekPreview(position: Long, duration: Long, storyboard: Storyboard?
 
 /** Fetches the sheets one at a time as they are needed and cuts the wanted frame out. */
 @Composable
-private fun storyboardFrame(board: Storyboard, position: Long): Bitmap? {
+internal fun storyboardFrame(board: Storyboard, position: Long): Bitmap? {
     val context = LocalContext.current
     val frame = board.frameAt(position)
     val sheet by produceState<Pair<String, Bitmap>?>(null, frame.sheet) {
@@ -87,7 +89,7 @@ private fun fileFrame(file: Uri, position: Long): Bitmap? {
                 // collectLatest skips positions passed over while a frame was being read.
                 snapshotFlow { wanted / 1000 }.collectLatest { second ->
                     picture = reader.getScaledFrameAtTime(
-                        second * 1_000_000, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 320, 180,
+                        second * 1_000_000, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 640, 360,
                     )
                 }
             } catch (e: RuntimeException) {

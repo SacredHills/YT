@@ -25,6 +25,30 @@ data class Storyboard(
 ) {
     data class Frame(val sheet: String, val x: Int, val y: Int)
 
+    companion object {
+        /**
+         * Reads YouTube's compact description: an address template, then one
+         * `width#height#count#columns#rows#interval#name#signature` entry per picture size.
+         */
+        fun parseSpec(spec: String?, durationSeconds: Long?): Storyboard? {
+            if (spec.isNullOrBlank() || durationSeconds == null || durationSeconds <= 0) return null
+            val parts = spec.split('|')
+            return parts.drop(1).mapIndexedNotNull { level, entry ->
+                val fields = entry.split('#')
+                if (fields.size != 8) return@mapIndexedNotNull null
+                val numbers = fields.take(5).map { it.toIntOrNull() ?: 0 }
+                if (numbers.any { it <= 0 }) return@mapIndexedNotNull null
+                val (width, height, count, columns, rows) = numbers
+                val template = parts[0].replace("\$L", "$level").replace("\$N", fields[6]) + "&sigh=" + fields[7]
+                val sheets = (count + columns * rows - 1) / (columns * rows)
+                Storyboard(
+                    width, height, columns, rows, count.toDouble() / durationSeconds,
+                    (0 until sheets).map { template.replace("\$M", "$it") },
+                )
+            }.maxByOrNull { it.width }
+        }
+    }
+
     fun frameAt(positionMs: Long): Frame {
         val perSheet = columns * rows
         val index = (positionMs.coerceAtLeast(0) / 1000.0 * framesPerSecond).toInt()

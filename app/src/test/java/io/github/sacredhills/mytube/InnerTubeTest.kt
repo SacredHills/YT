@@ -32,6 +32,24 @@ class InnerTubeTest {
         assertEquals("C", page.videos[0].channel)
     }
 
+    @Test fun liveChannelAndPreviewsStillWork() {
+        assumeTrue(System.getenv("LIVE_YOUTUBE") != null)
+        val results = InnerTube.search("lofi music", Filters()).videos
+        val id = results.firstNotNullOf { it.channelId }
+        println("LIVE search results with a channel id: ${results.count { it.channelId != null }}/${results.size}")
+        val first = InnerTube.channel(id)
+        println("LIVE channel: ${first.videos.size} videos, first=${first.videos.firstOrNull()}")
+        assertTrue(first.videos.isNotEmpty())
+        assertTrue(first.videos.first().channel != null)
+        first.next?.let { println("LIVE channel page two: ${InnerTube.channel(id, it).videos.size}") }
+        println("LIVE resolve: ${InnerTube.resolveChannel("https://www.youtube.com/@LofiGirl")}")
+        val sample = results.first { !it.isLive && it.durationSeconds != null }
+        val start = System.currentTimeMillis()
+        val board = InnerTube.storyboard(sample.id, sample.durationSeconds)
+        println("LIVE storyboard in ${System.currentTimeMillis() - start} ms: " +
+            board?.let { "${it.width}x${it.height} sheets=${it.sheets.size}" })
+    }
+
     /** Talks to the real YouTube; only runs when LIVE_YOUTUBE is set. */
     @Test fun liveSearchStillWorks() {
         assumeTrue(System.getenv("LIVE_YOUTUBE") != null)

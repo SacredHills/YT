@@ -1,9 +1,10 @@
 package io.github.sacredhills.mytube.ui
 
 import android.text.format.Formatter
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardActions
@@ -15,17 +16,13 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import coil.compose.AsyncImage
 import io.github.sacredhills.mytube.DownloadService
 import io.github.sacredhills.mytube.Library
 import io.github.sacredhills.mytube.MainViewModel
@@ -41,11 +38,14 @@ import kotlinx.coroutines.withContext
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AppScreen(model: MainViewModel) {
-    var tab by rememberSaveable { mutableIntStateOf(0) }
     val context = LocalContext.current
 
     model.playing?.let { playing ->
-        PlayerScreen(playing, model.maxHeight, onClose = { model.playing = null })
+        PlayerScreen(
+            playing, model.maxHeight,
+            onClose = { model.playing = null },
+            onChannel = model::openChannel,
+        )
         return
     }
 
@@ -58,7 +58,7 @@ fun AppScreen(model: MainViewModel) {
                     "Settings" to Icons.Default.Settings,
                 ).forEachIndexed { index, (label, icon) ->
                     NavigationBarItem(
-                        selected = tab == index, onClick = { tab = index },
+                        selected = model.tab == index, onClick = { model.tab = index },
                         icon = { Icon(icon, null) }, label = { Text(label) },
                     )
                 }
@@ -66,8 +66,11 @@ fun AppScreen(model: MainViewModel) {
         },
     ) { padding ->
         Box(Modifier.padding(padding).fillMaxSize()) {
-            when (tab) {
-                0 -> SearchTab(model)
+            when (model.tab) {
+                0 -> model.channel.let { channel ->
+                    if (channel == null) SearchTab(model)
+                    else ChannelScreen(channel, onBack = model::closeChannel, onSelect = { model.selected = it })
+                }
                 1 -> DownloadsTab(onPlay = { model.playing = Playing.Local(it.uri, it.name) })
                 else -> SettingsTab(model)
             }
@@ -80,6 +83,7 @@ fun AppScreen(model: MainViewModel) {
         ModalBottomSheet(onDismissRequest = { model.selected = null }) {
             VideoActions(
                 video,
+                onChannel = { model.openChannel(video) },
                 onPlay = {
                     model.selected = null
                     model.playing = Playing.Online(video)
@@ -87,7 +91,7 @@ fun AppScreen(model: MainViewModel) {
                 onDownload = { quality ->
                     model.selected = null
                     DownloadService.add(context, video, quality)
-                    tab = 1
+                    model.tab = 1
                 },
             )
         }
@@ -137,7 +141,7 @@ private fun SearchTab(model: MainViewModel) {
         if (model.searched && !model.loading && model.message == null && model.results.isEmpty()) {
             Text("No videos match. Try loosening the filters.", Modifier.padding(16.dp))
         }
-        LazyColumn(Modifier.fillMaxSize()) {
+        LazyColumn(Modifier.fillMaxSize(), state = model.resultsState) {
             items(model.results, key = { it.id }) { video -> VideoRow(video) { model.selected = video } }
             if (model.searched && model.hasMore && !model.loading) item {
                 TextButton(onClick = { model.search(more = true) }, Modifier.fillMaxWidth()) { Text("Load more") }
@@ -153,43 +157,18 @@ private fun SearchTab(model: MainViewModel) {
 }
 
 @Composable
-private fun VideoRow(video: Video, onClick: () -> Unit) {
-    Column(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(bottom = 16.dp)) {
-        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
-            AsyncImage(
-                model = video.thumbnail, contentDescription = null, contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
-            val length = if (video.isLive) "LIVE" else video.durationSeconds?.let(::duration)
-            length?.let {
-                Text(
-                    it,
-                    Modifier.align(Alignment.BottomEnd).padding(8.dp)
-                        .background(Color.Black.copy(alpha = 0.8f), RoundedCornerShape(4.dp))
-                        .padding(horizontal = 6.dp, vertical = 2.dp),
-                    color = Color.White,
-                    style = MaterialTheme.typography.labelMedium,
-                )
-            }
-        }
-        Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-            Text(video.title, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            val details = listOfNotNull(
-                video.channel, video.views?.let { "${compact(it)} views" },
-            ).joinToString(" · ")
-            Text(details, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-    }
-}
-
-@Composable
-private fun VideoActions(video: Video, onPlay: () -> Unit, onDownload: (Quality) -> Unit) {
-    Column(Modifier.padding(bottom = 24.dp)) {
+private fun VideoActions(video: Video, onChannel: () -> Unit, onPlay: () -> Unit, onDownload: (Quality) -> Unit) {
+    Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
         Text(video.title, Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.titleMedium)
         ListItem(
             headlineContent = { Text("Play") },
             leadingContent = { Icon(Icons.Default.PlayArrow, null) },
             modifier = Modifier.clickable(onClick = onPlay),
+        )
+        ListItem(
+            headlineContent = { Text(video.channel?.let { "Go to $it" } ?: "Go to channel") },
+            leadingContent = { Icon(Icons.Default.Person, null) },
+            modifier = Modifier.clickable(onClick = onChannel),
         )
         // A live stream has no end, so there is nothing finished to download.
         if (!video.isLive) Quality.entries.forEach { quality ->
@@ -300,7 +279,7 @@ internal fun duration(seconds: Long): String {
     return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%d:%02d".format(m, s)
 }
 
-private fun compact(n: Long): String = when {
+internal fun compact(n: Long): String = when {
     n >= 1_000_000_000 -> "%.1fB".format(n / 1e9)
     n >= 1_000_000 -> "%.1fM".format(n / 1e6)
     n >= 1_000 -> "%.1fK".format(n / 1e3)

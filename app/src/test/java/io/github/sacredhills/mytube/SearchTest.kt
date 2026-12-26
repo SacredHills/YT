@@ -64,6 +64,19 @@ class SearchTest {
         assertNull(Search.videoId("https://example.com/watch?v=dQw4w9WgXcQ"))
     }
 
+    @Test fun readsAStoryboardSpec() {
+        val spec = "https://i.ytimg.com/sb/x/storyboard3_L\$L/\$N.jpg?sqp=q" +
+            "|48#27#100#10#10#0#default#s0|160#90#30#5#5#2000#M\$M#s2"
+        val board = Storyboard.parseSpec(spec, 60)!!
+        assertEquals(160, board.width)
+        assertEquals(
+            listOf("0", "1").map { "https://i.ytimg.com/sb/x/storyboard3_L1/M$it.jpg?sqp=q&sigh=s2" },
+            board.sheets,
+        )
+        assertEquals(0.5, board.framesPerSecond, 0.001)
+        assertNull(Storyboard.parseSpec(spec, null))
+    }
+
     @Test fun picksTheRightPreviewFrame() {
         val json = """{"url":"s","formats":[
             {"format_note":"storyboard","width":80,"height":45,"columns":10,"rows":10,"fps":1.0,"fragments":[{"url":"small"}]},

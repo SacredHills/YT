@@ -51,13 +51,19 @@ import io.github.sacredhills.mytube.YtDlp
 import io.github.sacredhills.mytube.core.Formats
 import io.github.sacredhills.mytube.core.Storyboard
 import io.github.sacredhills.mytube.core.Stream
+import io.github.sacredhills.mytube.core.Video
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
 @OptIn(UnstableApi::class)
 @Composable
-fun PlayerScreen(playing: Playing, maxHeight: Int, onClose: () -> Unit) {
+fun PlayerScreen(
+    playing: Playing,
+    maxHeight: Int,
+    onClose: () -> Unit,
+    onChannel: (Video) -> Unit,
+) {
     val context = LocalContext.current
     var error by remember { mutableStateOf<String?>(null) }
     var fallback by remember(playing) { mutableStateOf(false) }
@@ -205,7 +211,7 @@ fun PlayerScreen(playing: Playing, maxHeight: Int, onClose: () -> Unit) {
             )
             if (loading && error == null) CircularProgressIndicator()
             scrub?.let {
-                SeekPreview(it, player.duration, storyboard, (playing as? Playing.Local)?.uri)
+                SeekPreview(it, player.duration, storyboard, (playing as? Playing.Local)?.uri, landscape)
             }
             // Shown over the video so it is visible in full screen too. Long-press to copy.
             error?.let {
@@ -230,7 +236,12 @@ fun PlayerScreen(playing: Playing, maxHeight: Int, onClose: () -> Unit) {
             if (loading && error == null && playing is Playing.Online) {
                 Text("Getting the video. The first time can take a while.", color = Color.Gray)
             }
-            TextButton(onClick = onClose) { Text("Close") }
+            Row {
+                if (playing is Playing.Online) TextButton(onClick = { onChannel(playing.video) }) {
+                    Text(playing.video.channel?.let { "Go to $it" } ?: "Go to channel")
+                }
+                TextButton(onClick = onClose) { Text("Close") }
+            }
         }
     }
 }

@@ -3,6 +3,7 @@ package io.github.sacredhills.mytube
 import android.app.Application
 import android.content.Context
 import android.net.Uri
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -33,6 +34,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val prefs = app.getSharedPreferences("settings", Context.MODE_PRIVATE)
 
     var query by mutableStateOf("")
+    var tab by mutableIntStateOf(0)
+    var channel by mutableStateOf<ChannelPage?>(null)
+        private set
+    val resultsState = LazyListState()
     var filters by mutableStateOf(load())
         private set
     var results by mutableStateOf<List<Video>>(emptyList())
@@ -61,6 +66,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun search(more: Boolean = false) {
         if (query.isBlank()) return
         if (!more) {
+            channel = null
+            tab = 0
+            resultsState.requestScrollToItem(0)
             val id = Search.videoId(query)
             if (id != null) {
                 openVideo(id)
@@ -79,7 +87,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun openChannel(video: Video) {
+        selected = null
+        playing = null
+        tab = 0
+        channel = ChannelPage(video, viewModelScope).also { it.load() }
+    }
+
+    fun closeChannel() {
+        channel = null
+    }
+
     fun openShared(text: String) {
+        playing = null
         query = text.trim()
         search()
     }
