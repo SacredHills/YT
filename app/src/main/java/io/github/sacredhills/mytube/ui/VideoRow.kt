@@ -19,6 +19,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import io.github.sacredhills.mytube.Previews
+import io.github.sacredhills.mytube.core.Source
 import io.github.sacredhills.mytube.core.Storyboard
 import io.github.sacredhills.mytube.core.Video
 
@@ -29,6 +30,7 @@ fun VideoRow(video: Video, onClick: () -> Unit) {
         Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
             Text(video.title, maxLines = 2, overflow = TextOverflow.Ellipsis)
             val details = listOfNotNull(
+                video.source.label.takeIf { video.source != Source.YOUTUBE },
                 video.channel, video.views?.let { "${compact(it)} views" },
             ).joinToString(" · ")
             Text(details, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -40,7 +42,7 @@ fun VideoRow(video: Video, onClick: () -> Unit) {
 @Composable
 private fun Thumbnail(video: Video) {
     var at by remember(video.id) { mutableStateOf<Float?>(null) } // 0..1 while scrubbing
-    val canScrub = !video.isLive
+    val canScrub = !video.isLive && video.source == Source.YOUTUBE
     Box(
         Modifier.fillMaxWidth().aspectRatio(16f / 9f).then(
             if (!canScrub) Modifier else Modifier.pointerInput(video.id) {

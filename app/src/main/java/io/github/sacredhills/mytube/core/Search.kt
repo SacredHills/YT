@@ -51,6 +51,17 @@ data class Filters(
             onlyChannels.isNotBlank() || blockedChannels.isNotBlank() || blockedWords.isNotBlank()
 }
 
+enum class Source(val label: String) {
+    YOUTUBE("YouTube"), BILIBILI("Bilibili"), NICONICO("Niconico"), DAILYMOTION("Dailymotion");
+
+    fun url(id: String): String = when (this) {
+        YOUTUBE -> "https://www.youtube.com/watch?v=$id"
+        BILIBILI -> "https://www.bilibili.com/video/$id"
+        NICONICO -> "https://www.nicovideo.jp/watch/$id"
+        DAILYMOTION -> "https://www.dailymotion.com/video/$id"
+    }
+}
+
 data class Video(
     val id: String,
     val title: String,
@@ -61,8 +72,11 @@ data class Video(
     val thumbnail: String,
     val isLive: Boolean,
     val channelId: String? = null,
+    val source: Source = Source.YOUTUBE,
 ) {
-    val url: String get() = "https://www.youtube.com/watch?v=$id"
+    val url: String get() = source.url(id)
+    /** Unique across sites. */
+    val key: String get() = "${source.name}:$id"
 }
 
 object Search {

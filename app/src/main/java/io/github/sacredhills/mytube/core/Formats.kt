@@ -75,11 +75,17 @@ object Formats {
 
     fun parseStream(json: String): Stream {
         val o = JSONObject(json)
-        val headers = o.optJSONObject("http_headers")?.let { h ->
-            h.keys().asSequence().associateWith { h.getString(it) }
-        } ?: emptyMap()
-        val storyboard = parseStoryboard(o)
         val parts = o.optJSONArray("requested_formats")
+        // With separate picture and sound, these sit on each part instead of at the top.
+        val first = parts?.optJSONObject(0)
+        val given = o.optJSONObject("http_headers") ?: first?.optJSONObject("http_headers")
+        val headers = buildMap {
+            given?.keys()?.forEach { put(it, given.getString(it)) }
+            // Niconico and others only serve the video to whoever holds the cookie yt-dlp was given.
+            val cookies = o.optString("cookies").ifBlank { first?.optString("cookies").orEmpty() }
+            cookieHeader(cookies)?.let { put("Cookie", it) }
+        }
+        val storyboard = parseStoryboard(o)
         if (parts != null && parts.length() >= 2) {
             val video = parts.getJSONObject(0).getString("url")
             return Stream(video, parts.getJSONObject(1).getString("url"), headers, storyboard)
@@ -88,6 +94,13 @@ object Formats {
         require(single.isNotBlank()) { "No playable stream found" }
         return Stream(single, null, headers, storyboard)
     }
+
+    private val cookieSettings = setOf("domain", "path", "expires", "max-age", "secure", "httponly", "samesite", "version")
+
+    /** yt-dlp lists cookies along with their settings; a request only takes the names and values. */
+    private fun cookieHeader(cookies: String): String? = cookies.split(';').map { it.trim() }
+        .filter { '=' in it && it.substringBefore('=').lowercase() !in cookieSettings }
+        .joinToString("; ").ifBlank { null }
 
     /** The largest storyboard listed among the formats, if the video has one. */
     private fun parseStoryboard(o: JSONObject): Storyboard? {

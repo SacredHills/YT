@@ -2,6 +2,7 @@ package io.github.sacredhills.mytube.ui
 
 import android.text.format.Formatter
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -36,6 +37,7 @@ import io.github.sacredhills.mytube.Playing
 import io.github.sacredhills.mytube.Saved
 import io.github.sacredhills.mytube.Streams
 import io.github.sacredhills.mytube.core.Quality
+import io.github.sacredhills.mytube.core.Source
 import io.github.sacredhills.mytube.core.Video
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -148,7 +150,20 @@ private fun SearchTab(model: MainViewModel) {
                 }) { Icon(Icons.Default.Tune, "Filters") }
             }
         }
+        Row(
+            Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            (listOf<Source?>(null) + Source.entries).forEach { source ->
+                FilterChip(
+                    selected = model.source == source,
+                    onClick = { model.changeSource(source) },
+                    label = { Text(source?.label ?: "All") },
+                )
+            }
+        }
         if (model.loading) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp))
+        model.note?.let { Text(it, Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall) }
         model.message?.let {
             Text(it, Modifier.padding(16.dp), color = MaterialTheme.colorScheme.error)
         }
@@ -160,7 +175,7 @@ private fun SearchTab(model: MainViewModel) {
             enabled = { model.searched && model.hasMore && !model.loading && model.message == null },
         ) { model.search(more = true) }
         LazyColumn(Modifier.fillMaxSize(), state = model.resultsState) {
-            items(model.results, key = { it.id }) { video -> VideoRow(video) { model.selected = video } }
+            items(model.results, key = { it.key }) { video -> VideoRow(video) { model.selected = video } }
             if (model.searched && model.hasMore && !model.loading) item {
                 TextButton(onClick = { model.search(more = true) }, Modifier.fillMaxWidth()) { Text("Load more") }
             }
@@ -188,7 +203,7 @@ private fun VideoActions(video: Video, saved: Boolean, onWatchLater: () -> Unit,
             leadingContent = { Icon(Icons.Default.WatchLater, null) },
             modifier = Modifier.clickable(onClick = onWatchLater),
         )
-        ListItem(
+        if (video.source == Source.YOUTUBE) ListItem(
             headlineContent = { Text(video.channel?.let { "Go to $it" } ?: "Go to channel") },
             leadingContent = { Icon(Icons.Default.Person, null) },
             modifier = Modifier.clickable(onClick = onChannel),
@@ -209,7 +224,7 @@ private fun VideoActions(video: Video, saved: Boolean, onWatchLater: () -> Unit,
 @Composable
 private fun WatchLaterTab(model: MainViewModel) {
     LazyColumn(Modifier.fillMaxSize(), state = model.watchLaterState) {
-        items(model.watchLater, key = { it.id }) { video -> VideoRow(video) { model.selected = video } }
+        items(model.watchLater, key = { it.key }) { video -> VideoRow(video) { model.selected = video } }
         if (model.watchLater.isEmpty()) item {
             Text("Nothing saved yet. Tap a video and choose Watch later.", Modifier.padding(16.dp))
         }

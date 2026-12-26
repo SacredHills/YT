@@ -17,6 +17,7 @@ import io.github.sacredhills.mytube.core.Login
 import io.github.sacredhills.mytube.core.Order
 import io.github.sacredhills.mytube.core.Priority
 import io.github.sacredhills.mytube.core.Search
+import io.github.sacredhills.mytube.core.Source
 import io.github.sacredhills.mytube.core.lookUp
 import io.github.sacredhills.mytube.core.UploadDate
 import io.github.sacredhills.mytube.core.Video
@@ -86,11 +87,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     var watchLater by mutableStateOf(VideoList.decode(prefs.getString("watchLater", null)))
         private set
 
-    fun isSaved(video: Video) = watchLater.any { it.id == video.id }
+    fun isSaved(video: Video) = watchLater.any { it.key == video.key }
 
     /** Adds the video to Watch later, or removes it if it is already there. */
     fun toggleWatchLater(video: Video) {
-        watchLater = if (isSaved(video)) watchLater.filterNot { it.id == video.id }
+        watchLater = if (isSaved(video)) watchLater.filterNot { it.key == video.key }
         else listOf(video) + watchLater
         prefs.edit().putString("watchLater", VideoList.encode(watchLater)).apply()
     }
@@ -113,6 +114,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     var hasMore by mutableStateOf(false)
         private set
+    var note by mutableStateOf<String?>(null)
+        private set
+    /** The site to search, or null for all of them. */
+    var source by mutableStateOf(Source.entries.firstOrNull { it.name == prefs.getString("source", "YOUTUBE") })
+        private set
+
+    fun changeSource(new: Source?) {
+        if (new == source) return
+        source = new
+        prefs.edit().putString("source", new?.name ?: "ALL").apply()
+        if (searched) search()
+    }
 
     private var session: SearchSession? = null
     private var wanted = PAGE
@@ -131,7 +144,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 return
             }
             results = emptyList()
-            session = SearchSession(query, filters)
+            session = SearchSession(query, filters, source?.let { listOf(it) } ?: Source.entries)
+            note = null
             wanted = 0
         }
         val current = session ?: return
@@ -140,6 +154,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         launchLoading {
             current.load(getApplication(), wanted) { results = it }
             hasMore = current.hasMore
+            note = current.note
         }
     }
 
@@ -165,6 +180,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         session = null
         searched = false
         hasMore = false
+        note = null
         launchLoading {
             val video = lookUp(id)
             results = listOf(video)

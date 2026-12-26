@@ -33,7 +33,7 @@ jobs:
         continue-on-error: true
         env:
           LIVE_YOUTUBE: "1"
-        run: ./gradlew testDebugUnitTest --rerun --tests '*InnerTubeTest'
+        run: ./gradlew testDebugUnitTest --rerun --tests '*InnerTubeTest' --tests '*SourcesTest'
       - uses: actions/upload-artifact@v4
         with:
           name: MyTube-apk

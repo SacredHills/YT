@@ -49,6 +49,7 @@ import androidx.media3.ui.TimeBar
 import io.github.sacredhills.mytube.Playing
 import io.github.sacredhills.mytube.Streams
 import io.github.sacredhills.mytube.YtDlp
+import io.github.sacredhills.mytube.core.Source
 import io.github.sacredhills.mytube.core.Storyboard
 import io.github.sacredhills.mytube.core.Stream
 import io.github.sacredhills.mytube.core.Video
@@ -261,7 +262,7 @@ fun PlayerScreen(
                 Text(if (isSaved(playing.video)) "Remove from Watch later" else "Watch later")
             }
             Row {
-                if (playing is Playing.Online) TextButton(onClick = { onChannel(playing.video) }) {
+                if (playing is Playing.Online && playing.video.source == Source.YOUTUBE) TextButton(onClick = { onChannel(playing.video) }) {
                     Text(playing.video.channel?.let { "Go to $it" } ?: "Go to channel")
                 }
                 TextButton(onClick = onClose) { Text("Close") }

@@ -32,6 +32,7 @@ fun FilterSheet(current: Filters, onDismiss: () -> Unit, onApply: (Filters) -> U
             Choice("Upload date", UploadDate.entries, f.uploadDate, { it.label }) { f = f.copy(uploadDate = it) }
             Choice("Order the results", Order.entries, f.order, { it.label }) { f = f.copy(order = it) }
 
+            Text("Priority, features and Hide Shorts only affect YouTube.", style = MaterialTheme.typography.bodySmall)
             Text("Features", style = MaterialTheme.typography.titleSmall)
             Chips {
                 Feature.entries.forEach { feature ->

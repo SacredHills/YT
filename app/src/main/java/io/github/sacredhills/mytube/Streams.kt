@@ -40,7 +40,8 @@ object Streams {
             if (!format.startsWith(QUICK)) return@async YtDlp.stream(app, url, format)
             // Quick way first; yt-dlp takes over if YouTube refuses it.
             val height = format.removePrefix(QUICK).toInt()
-            InnerTube.stream(checkNotNull(Search.videoId(url)), height)
+            // Only YouTube links have a quick way.
+            Search.videoId(url)?.let { InnerTube.stream(it, height) }
                 ?: YtDlp.stream(app, url, Formats.playback(height))
         }
         entries[key] = Entry(result, now)
