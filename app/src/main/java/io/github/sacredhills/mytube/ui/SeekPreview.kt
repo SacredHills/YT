@@ -59,12 +59,13 @@ internal fun storyboardFrame(board: Storyboard, position: Long): Bitmap? {
     val sheet by produceState<Pair<String, Bitmap>?>(null, frame.sheet) {
         value = load(context, frame.sheet)?.let { frame.sheet to it }
     }
-    val bitmap = sheet?.takeIf { it.first == frame.sheet }?.second ?: return null
+    var last by remember(board) { mutableStateOf<Bitmap?>(null) }
+    val bitmap = sheet?.takeIf { it.first == frame.sheet }?.second ?: return last
     return remember(bitmap, frame) {
         val width = minOf(board.width, bitmap.width - frame.x)
         val height = minOf(board.height, bitmap.height - frame.y)
         if (width > 0 && height > 0) Bitmap.createBitmap(bitmap, frame.x, frame.y, width, height) else null
-    }
+    }.also { if (it != null) last = it }
 }
 
 private suspend fun load(context: Context, url: String): Bitmap? {

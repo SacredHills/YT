@@ -3,6 +3,7 @@ package io.github.sacredhills.mytube.ui
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -18,6 +19,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import kotlin.math.abs
+import kotlinx.coroutines.delay
 import io.github.sacredhills.mytube.Previews
 import io.github.sacredhills.mytube.core.Source
 import io.github.sacredhills.mytube.core.Storyboard
@@ -40,25 +43,68 @@ fun VideoRow(video: Video, onClick: () -> Unit) {
     }
 }
 
-/** Sliding a finger sideways across the picture previews the video. Up and down still scrolls. */
+/**
+ * Holding a finger on the picture plays through the video; sliding sideways, with or without
+ * holding first, picks the moment. Up and down still scrolls.
+ */
 @Composable
 private fun Thumbnail(video: Video) {
     var at by remember(video.id) { mutableStateOf<Float?>(null) } // 0..1 while scrubbing
+    var playing by remember(video.id) { mutableStateOf(false) } // moving by itself
     val canScrub = !video.isLive && video.source == Source.YOUTUBE
+    val context = LocalContext.current
+    // A video that stays on screen for a moment gets its preview pictures ready.
+    if (canScrub) LaunchedEffect(video.id) {
+        delay(900)
+        Previews.prefetch(context.applicationContext, video)
+    }
+    LaunchedEffect(playing) {
+        while (playing) {
+            delay(350)
+            at = ((at ?: 0f) + 0.04f) % 1f
+        }
+    }
+    fun stop() {
+        playing = false
+        at = null
+    }
     Box(
         Modifier.fillMaxWidth().aspectRatio(16f / 9f).then(
-            if (!canScrub) Modifier else Modifier.pointerInput(video.id) {
-                fun fraction(x: Float) = (x / size.width).coerceIn(0f, 1f)
-                detectHorizontalDragGestures(
-                    onDragStart = { at = fraction(it.x) },
-                    onDragEnd = { at = null },
-                    onDragCancel = { at = null },
-                    onHorizontalDrag = { change, _ ->
-                        change.consume()
-                        at = fraction(change.position.x)
-                    },
-                )
-            }
+            if (!canScrub) Modifier else Modifier
+                .pointerInput(video.id) {
+                    fun fraction(x: Float) = (x / size.width).coerceIn(0f, 1f)
+                    detectHorizontalDragGestures(
+                        onDragStart = {
+                            playing = false
+                            at = fraction(it.x)
+                        },
+                        onDragEnd = { stop() },
+                        onDragCancel = { stop() },
+                        onHorizontalDrag = { change, _ ->
+                            change.consume()
+                            at = fraction(change.position.x)
+                        },
+                    )
+                }
+                .pointerInput(video.id) {
+                    fun fraction(x: Float) = (x / size.width).coerceIn(0f, 1f)
+                    detectDragGesturesAfterLongPress(
+                        onDragStart = {
+                            at = 0f
+                            playing = true
+                        },
+                        onDragEnd = { stop() },
+                        onDragCancel = { stop() },
+                        onDrag = { change, amount ->
+                            change.consume()
+                            // A finger is never quite still; only a real slide takes over.
+                            if (!playing || abs(amount.x) > 6f) {
+                                playing = false
+                                at = fraction(change.position.x)
+                            }
+                        },
+                    )
+                }
         ),
     ) {
         AsyncImage(
@@ -97,7 +143,7 @@ private fun ScrubbedFrame(video: Video, at: Float) {
     val context = LocalContext.current
     var loading by remember(video.id) { mutableStateOf(true) }
     val board by produceState<Storyboard?>(null, video.id) {
-        value = Previews.of(context, video).await()
+        value = Previews.of(context, video).await()?.also { Previews.load(context, it) }
         loading = false
     }
     // YouTube has three stills from through every video. They show until the timeline pictures arrive.
@@ -112,5 +158,8 @@ private fun ScrubbedFrame(video: Video, at: Float) {
             Image(it.asImageBitmap(), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
         }
     }
-    if (loading) Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
+    // Small and out of the way: the stills underneath can already be slid through.
+    if (loading) Box(Modifier.fillMaxSize().padding(8.dp), Alignment.TopEnd) {
+        CircularProgressIndicator(Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp)
+    }
 }
