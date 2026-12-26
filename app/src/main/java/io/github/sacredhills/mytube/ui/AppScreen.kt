@@ -30,6 +30,8 @@ import io.github.sacredhills.mytube.Library
 import io.github.sacredhills.mytube.MainViewModel
 import io.github.sacredhills.mytube.Playing
 import io.github.sacredhills.mytube.Saved
+import io.github.sacredhills.mytube.Streams
+import io.github.sacredhills.mytube.core.Formats
 import io.github.sacredhills.mytube.core.Quality
 import io.github.sacredhills.mytube.core.Video
 import kotlinx.coroutines.Dispatchers
@@ -72,6 +74,8 @@ fun AppScreen(model: MainViewModel) {
     }
 
     model.selected?.let { video ->
+        // Start working out the stream now, so it is further along when Play is tapped.
+        LaunchedEffect(video.id) { Streams.get(context, video.url, Formats.playback(model.maxHeight)) }
         ModalBottomSheet(onDismissRequest = { model.selected = null }) {
             VideoActions(
                 video,
@@ -277,7 +281,7 @@ private fun SettingsTab(model: MainViewModel) {
     }
 }
 
-private fun duration(seconds: Long): String {
+internal fun duration(seconds: Long): String {
     val h = seconds / 3600
     val m = seconds % 3600 / 60
     val s = seconds % 60

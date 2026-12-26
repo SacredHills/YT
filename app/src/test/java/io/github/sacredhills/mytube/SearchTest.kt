@@ -64,6 +64,18 @@ class SearchTest {
         assertNull(Search.videoId("https://example.com/watch?v=dQw4w9WgXcQ"))
     }
 
+    @Test fun picksTheRightPreviewFrame() {
+        val json = """{"url":"s","formats":[
+            {"format_note":"storyboard","width":80,"height":45,"columns":10,"rows":10,"fps":1.0,"fragments":[{"url":"small"}]},
+            {"format_note":"storyboard","width":160,"height":90,"columns":2,"rows":2,"fps":0.5,"fragments":[{"url":"a"},{"url":"b"}]}
+        ]}"""
+        val board = Formats.parseStream(json).storyboard!!
+        assertEquals(Storyboard.Frame("a", 0, 0), board.frameAt(0))
+        assertEquals(Storyboard.Frame("a", 160, 90), board.frameAt(6_500))
+        assertEquals(Storyboard.Frame("b", 160, 0), board.frameAt(10_000))
+        assertEquals(Storyboard.Frame("b", 160, 90), board.frameAt(999_000))
+    }
+
     @Test fun readsSplitAndSingleStreams() {
         val split = Formats.parseStream(
             """{"http_headers":{"User-Agent":"x"},"requested_formats":[{"url":"v"},{"url":"a"}]}"""

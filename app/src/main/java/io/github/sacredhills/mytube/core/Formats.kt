@@ -7,7 +7,32 @@ enum class Quality(val label: String, val height: Int?) {
     BEST("Best", null), AUDIO("Audio only (M4A)", null)
 }
 
-data class Stream(val videoUrl: String, val audioUrl: String?, val headers: Map<String, String>)
+data class Stream(
+    val videoUrl: String,
+    val audioUrl: String?,
+    val headers: Map<String, String>,
+    val storyboard: Storyboard? = null,
+)
+
+/** YouTube's seek-preview pictures: sheets that each hold a grid of small frames. */
+data class Storyboard(
+    val width: Int,
+    val height: Int,
+    val columns: Int,
+    val rows: Int,
+    val framesPerSecond: Double,
+    val sheets: List<String>,
+) {
+    data class Frame(val sheet: String, val x: Int, val y: Int)
+
+    fun frameAt(positionMs: Long): Frame {
+        val perSheet = columns * rows
+        val index = (positionMs.coerceAtLeast(0) / 1000.0 * framesPerSecond).toInt()
+            .coerceAtMost(sheets.size * perSheet - 1)
+        val cell = index % perSheet
+        return Frame(sheets[index / perSheet], cell % columns * width, cell / columns * height)
+    }
+}
 
 object Formats {
     /** yt-dlp format selector for downloading. Prefers MP4/M4A so files play everywhere. */
@@ -29,12 +54,33 @@ object Formats {
         val headers = o.optJSONObject("http_headers")?.let { h ->
             h.keys().asSequence().associateWith { h.getString(it) }
         } ?: emptyMap()
+        val storyboard = parseStoryboard(o)
         val parts = o.optJSONArray("requested_formats")
         if (parts != null && parts.length() >= 2) {
-            return Stream(parts.getJSONObject(0).getString("url"), parts.getJSONObject(1).getString("url"), headers)
+            val video = parts.getJSONObject(0).getString("url")
+            return Stream(video, parts.getJSONObject(1).getString("url"), headers, storyboard)
         }
         val single = o.optString("url")
         require(single.isNotBlank()) { "No playable stream found" }
-        return Stream(single, null, headers)
+        return Stream(single, null, headers, storyboard)
+    }
+
+    /** The largest storyboard listed among the formats, if the video has one. */
+    private fun parseStoryboard(o: JSONObject): Storyboard? {
+        val formats = o.optJSONArray("formats") ?: return null
+        val best = (0 until formats.length()).mapNotNull { formats.optJSONObject(it) }
+            .filter { it.optString("format_note") == "storyboard" }
+            .maxByOrNull { it.optInt("width") } ?: return null
+        val fragments = best.optJSONArray("fragments") ?: return null
+        val sheets = (0 until fragments.length()).mapNotNull { i ->
+            fragments.optJSONObject(i)?.optString("url")?.takeIf { it.isNotBlank() }
+        }
+        val board = Storyboard(
+            best.optInt("width"), best.optInt("height"), best.optInt("columns"), best.optInt("rows"),
+            best.optDouble("fps"), sheets,
+        )
+        val usable = board.width > 0 && board.height > 0 && board.columns > 0 && board.rows > 0 &&
+            board.framesPerSecond > 0 && sheets.isNotEmpty()
+        return board.takeIf { usable }
     }
 }

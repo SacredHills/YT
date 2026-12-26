@@ -2,6 +2,8 @@ package io.github.sacredhills.mytube.ui
 
 import android.app.Activity
 import android.content.Context
+import android.content.pm.ActivityInfo
+import android.view.View
 import android.content.res.Configuration
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
@@ -11,6 +13,10 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.filled.FullscreenExit
+import androidx.compose.material.icons.filled.ScreenRotation
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -32,15 +38,22 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MergingMediaSource
+import androidx.media3.ui.DefaultTimeBar
 import androidx.media3.ui.PlayerView
+import androidx.media3.ui.TimeBar
 import io.github.sacredhills.mytube.Playing
+import io.github.sacredhills.mytube.Streams
 import io.github.sacredhills.mytube.YtDlp
 import io.github.sacredhills.mytube.core.Formats
+import io.github.sacredhills.mytube.core.Storyboard
 import io.github.sacredhills.mytube.core.Stream
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 
 @OptIn(UnstableApi::class)
 @Composable
@@ -49,8 +62,17 @@ fun PlayerScreen(playing: Playing, maxHeight: Int, onClose: () -> Unit) {
     var error by remember { mutableStateOf<String?>(null) }
     var fallback by remember(playing) { mutableStateOf(false) }
     var loading by remember { mutableStateOf(true) }
+    var storyboard by remember(playing) { mutableStateOf<Storyboard?>(null) }
+    var scrub by remember { mutableStateOf<Long?>(null) }
+    var fullscreen by remember { mutableStateOf(false) }
+    var controls by remember { mutableStateOf(true) }
     val player = remember {
+        // Start once a second of video has arrived instead of the default 2.5.
+        val buffering = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(50_000, 50_000, 1_000, 2_000)
+            .build()
         ExoPlayer.Builder(context)
+            .setLoadControl(buffering)
             .setAudioAttributes(AudioAttributes.DEFAULT, true)
             .setHandleAudioBecomingNoisy(true)
             .build()
@@ -60,6 +82,10 @@ fun PlayerScreen(playing: Playing, maxHeight: Int, onClose: () -> Unit) {
         val listener = object : Player.Listener {
             override fun onPlayerError(e: PlaybackException) {
                 // Split audio and video sometimes gets refused; retry once with a single file.
+                if (playing is Playing.Online) {
+                    Streams.forget(playing.video.url, Formats.playback(maxHeight))
+                    Streams.forget(playing.video.url, Formats.FALLBACK)
+                }
                 if (playing is Playing.Online && !fallback) fallback = true
                 else {
                     loading = false
@@ -85,7 +111,14 @@ fun PlayerScreen(playing: Playing, maxHeight: Int, onClose: () -> Unit) {
                 is Playing.Local -> player.setMediaItem(MediaItem.fromUri(playing.uri))
                 is Playing.Online -> {
                     val format = if (fallback) Formats.FALLBACK else Formats.playback(maxHeight)
-                    val stream = YtDlp.stream(context, playing.video.url, format)
+                    val stream = try {
+                        Streams.get(context, playing.video.url, format).await()
+                    } catch (e: Exception) {
+                        currentCoroutineContext().ensureActive()
+                        Streams.forget(playing.video.url, format)
+                        throw e
+                    }
+                    storyboard = stream.storyboard
                     setStream(player, stream)
                 }
             }
@@ -102,45 +135,100 @@ fun PlayerScreen(playing: Playing, maxHeight: Int, onClose: () -> Unit) {
     }
 
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { player.pause() }
-    BackHandler(onBack = onClose)
 
     val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
-    val window = (context as Activity).window
-    DisposableEffect(landscape) {
-        val bars = WindowCompat.getInsetsController(window, window.decorView)
+    val immersive = fullscreen || landscape
+    val activity = context as Activity
+    val window = activity.window
+
+    fun toggleFullscreen() {
+        if (immersive) {
+            fullscreen = false
+            if (landscape) activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+        } else {
+            fullscreen = true
+            activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        }
+    }
+
+    fun rotate() {
+        // Rotating inside full screen stays in full screen.
+        fullscreen = immersive
+        activity.requestedOrientation =
+            if (landscape) ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+            else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+    }
+
+    BackHandler { if (fullscreen) toggleFullscreen() else onClose() }
+
+    DisposableEffect(Unit) {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        bars.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        if (landscape) bars.hide(WindowInsetsCompat.Type.systemBars())
         onDispose {
             window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-            bars.show(WindowInsetsCompat.Type.systemBars())
+            activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            WindowCompat.getInsetsController(window, window.decorView).show(WindowInsetsCompat.Type.systemBars())
         }
+    }
+    LaunchedEffect(immersive) {
+        val bars = WindowCompat.getInsetsController(window, window.decorView)
+        bars.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        if (immersive) bars.hide(WindowInsetsCompat.Type.systemBars())
+        else bars.show(WindowInsetsCompat.Type.systemBars())
     }
 
     Column(
         Modifier.fillMaxSize().background(Color.Black)
-            .then(if (landscape) Modifier else Modifier.systemBarsPadding()),
+            .then(if (immersive) Modifier else Modifier.systemBarsPadding()),
     ) {
         Box(
-            if (landscape) Modifier.fillMaxSize() else Modifier.fillMaxWidth().aspectRatio(16f / 9f),
+            if (immersive) Modifier.fillMaxSize() else Modifier.fillMaxWidth().aspectRatio(16f / 9f),
             contentAlignment = Alignment.Center,
         ) {
             AndroidView(
-                factory = { PlayerView(it).apply { this.player = player } },
+                factory = { viewContext ->
+                    PlayerView(viewContext).apply {
+                        this.player = player
+                        setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { visibility ->
+                            controls = visibility == View.VISIBLE
+                        })
+                        findViewById<DefaultTimeBar>(androidx.media3.ui.R.id.exo_progress)
+                            .addListener(object : TimeBar.OnScrubListener {
+                                override fun onScrubStart(timeBar: TimeBar, position: Long) { scrub = position }
+                                override fun onScrubMove(timeBar: TimeBar, position: Long) { scrub = position }
+                                override fun onScrubStop(timeBar: TimeBar, position: Long, canceled: Boolean) {
+                                    scrub = null
+                                }
+                            })
+                    }
+                },
                 modifier = Modifier.fillMaxSize(),
             )
             if (loading && error == null) CircularProgressIndicator()
-            // Shown over the video so it is visible in landscape too. Long-press to copy.
+            scrub?.let {
+                SeekPreview(it, player.duration, storyboard, (playing as? Playing.Local)?.uri)
+            }
+            // Shown over the video so it is visible in full screen too. Long-press to copy.
             error?.let {
                 SelectionContainer(Modifier.fillMaxSize().background(Color.Black).padding(12.dp)) {
                     Text(it, Modifier.verticalScroll(rememberScrollState()), color = MaterialTheme.colorScheme.error)
                 }
             }
+            // Drawn last so that they stay usable on top of an error.
+            if (controls || error != null) Row(Modifier.align(Alignment.TopEnd).padding(4.dp)) {
+                IconButton(onClick = ::rotate) { Icon(Icons.Default.ScreenRotation, "Rotate", tint = Color.White) }
+                IconButton(onClick = ::toggleFullscreen) {
+                    Icon(
+                        if (immersive) Icons.Default.FullscreenExit else Icons.Default.Fullscreen,
+                        if (immersive) "Leave full screen" else "Full screen",
+                        tint = Color.White,
+                    )
+                }
+            }
         }
-        if (!landscape) Column(Modifier.padding(16.dp)) {
+        if (!immersive) Column(Modifier.padding(16.dp)) {
             Text(playing.title, color = Color.White, style = MaterialTheme.typography.titleMedium)
             if (loading && error == null && playing is Playing.Online) {
-                Text("Getting the video. The first one can take a while.", color = Color.Gray)
+                Text("Getting the video. The first time can take a while.", color = Color.Gray)
             }
             TextButton(onClick = onClose) { Text("Close") }
         }
