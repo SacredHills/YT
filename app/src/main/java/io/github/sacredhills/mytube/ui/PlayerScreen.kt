@@ -72,11 +72,15 @@ fun PlayerScreen(
     onChannel: (Video) -> Unit,
     isSaved: (Video) -> Boolean,
     onWatchLater: (Video) -> Unit,
+    resumeAt: (Video) -> Long,
+    onProgress: (Video, Long, Long) -> Unit,
 ) {
     val context = LocalContext.current
     var error by remember { mutableStateOf<String?>(null) }
     var attempt by remember(playing) { mutableIntStateOf(0) }
-    var resumeAt by remember(playing) { mutableLongStateOf(0L) }
+    val online = (playing as? Playing.Online)?.video
+    // Carry on from where this video was left last time.
+    var position by remember(playing) { mutableLongStateOf(online?.let(resumeAt) ?: 0L) }
     var loadedIn by remember(playing) { mutableStateOf<Long?>(null) }
     var loading by remember { mutableStateOf(true) }
     var quick by remember(playing) { mutableStateOf(false) }
@@ -114,7 +118,7 @@ fun PlayerScreen(
                 val choices = Streams.choices(maxHeight)
                 if (playing is Playing.Online) Streams.forget(playing.video.url, choices[attempt])
                 if (playing is Playing.Online && attempt < choices.lastIndex) {
-                    resumeAt = player.currentPosition
+                    position = player.currentPosition.coerceAtLeast(position)
                     attempt++
                 } else {
                     loading = false
@@ -127,8 +131,16 @@ fun PlayerScreen(
         }
         player.addListener(listener)
         onDispose {
+            report(player, online, onProgress)
             player.removeListener(listener)
             player.release()
+        }
+    }
+
+    LaunchedEffect(player, playing) {
+        while (true) {
+            delay(3_000)
+            if (player.isPlaying) report(player, online, onProgress)
         }
     }
 
@@ -139,7 +151,7 @@ fun PlayerScreen(
         val choices = Streams.choices(maxHeight)
         if (attempt == 0 && attempt < choices.lastIndex) {
             Streams.forget(playing.video.url, choices[attempt])
-            resumeAt = player.currentPosition
+            position = player.currentPosition.coerceAtLeast(position)
             stalled = true
             loadedIn = null
             attempt++
@@ -175,7 +187,7 @@ fun PlayerScreen(
                     quick = stream.quick
                     why = stream.note
                     setStream(player, stream)
-                    if (resumeAt > 0) player.seekTo(resumeAt)
+                    if (position > 0) player.seekTo(position)
                 }
             }
             player.prepare()
@@ -259,6 +271,11 @@ fun PlayerScreen(
         ) {
             if (embedId != null) YouTubeEmbed(
                 embedId,
+                startMs = position,
+                onProgress = { at, length ->
+                    position = at
+                    online?.let { onProgress(it, at, length) }
+                },
                 onReady = { loading = false },
                 onFailed = { embedProblem = it },
                 modifier = Modifier.fillMaxSize(),
@@ -331,6 +348,14 @@ fun PlayerScreen(
                 TextButton(onClick = onClose) { Text("Close") }
             }
         }
+    }
+}
+
+/** Notes the place reached, once the video is actually playing. */
+private fun report(player: ExoPlayer, video: Video?, onProgress: (Video, Long, Long) -> Unit) {
+    val length = player.duration
+    if (video != null && !video.isLive && length > 0 && player.currentPosition > 0) {
+        onProgress(video, player.currentPosition, length)
     }
 }
 

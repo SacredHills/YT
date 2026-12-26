@@ -313,6 +313,30 @@ object InnerTube {
         return sorts.distinctBy { it.label }
     }
 
+    /** The videos YouTube puts beside this one. Blocking. */
+    fun related(videoId: String): List<Video> =
+        parseRelated(postAsUser("next", request().put("videoId", videoId)), now())
+
+    fun parseRelated(json: String, now: Long): List<Video> =
+        videosIn(JSONObject(json).path("contents", "twoColumnWatchNextResults", "secondaryResults"), now)
+
+    /** The signed-in home page. YouTube gives nothing here without an account. Blocking. */
+    fun home(): List<Video> {
+        if (login == null) return emptyList()
+        val root = JSONObject(postAsUser("browse", request().put("browseId", "FEwhat_to_watch")))
+        return videosIn(root.optJSONObject("contents"), now())
+    }
+
+    /** Every ordinary video anywhere inside [node]. */
+    private fun videosIn(node: Any?, now: Long): List<Video> {
+        val videos = mutableListOf<Video>()
+        collect(node, "lockupViewModel") { o -> fromLockup(o, now)?.let { videos += it } }
+        for (kind in listOf("compactVideoRenderer", "videoRenderer")) {
+            collect(node, kind) { o -> fromRenderer(o, now)?.let { videos += it } }
+        }
+        return videos.distinctBy { it.id }
+    }
+
     private fun directResult(item: JSONObject, now: Long): List<Video> = listOfNotNull(
         (item.optJSONObject("videoRenderer") ?: item.optJSONObject("gridVideoRenderer"))
             ?.let { fromRenderer(it, now) }

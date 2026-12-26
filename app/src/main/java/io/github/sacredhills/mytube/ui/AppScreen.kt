@@ -54,6 +54,8 @@ fun AppScreen(model: MainViewModel) {
             onChannel = model::openChannel,
             isSaved = model::isSaved,
             onWatchLater = model::toggleWatchLater,
+            resumeAt = model::resumeAt,
+            onProgress = model::reached,
         )
         return
     }
@@ -62,27 +64,38 @@ fun AppScreen(model: MainViewModel) {
         bottomBar = {
             NavigationBar {
                 listOf(
+                    "Home" to Icons.Default.Home,
                     "Search" to Icons.Default.Search,
-                    "Watch later" to Icons.Default.WatchLater,
-                    "Downloads" to Icons.Default.Download,
+                    "Following" to Icons.Default.Subscriptions,
+                    "Library" to Icons.Default.VideoLibrary,
                     "Settings" to Icons.Default.Settings,
                 ).forEachIndexed { index, (label, icon) ->
                     NavigationBarItem(
-                        selected = model.tab == index, onClick = { model.tab = index },
-                        icon = { Icon(icon, null) }, label = { Text(label) },
+                        selected = model.tab == index,
+                        onClick = {
+                            model.closeChannel()
+                            model.tab = index
+                        },
+                        icon = { Icon(icon, null) }, label = { Text(label, maxLines = 1) },
                     )
                 }
             }
         },
     ) { padding ->
         Box(Modifier.padding(padding).fillMaxSize()) {
-            when (model.tab) {
-                0 -> model.channel.let { channel ->
-                    if (channel == null) SearchTab(model)
-                    else ChannelScreen(channel, onBack = model::closeChannel, onSelect = { model.selected = it })
-                }
-                1 -> WatchLaterTab(model)
-                2 -> DownloadsTab(onPlay = { model.playing = Playing.Local(it.uri, it.name) })
+            val channel = model.channel
+            if (channel != null) ChannelScreen(
+                channel,
+                onBack = model::closeChannel,
+                onSelect = { model.selected = it },
+                following = model.isFollowed(channel.id),
+                onFollow = { channel.id?.let { model.toggleFollow(it, channel.name) } },
+            )
+            else when (model.tab) {
+                MainViewModel.HOME -> HomeTab(model)
+                MainViewModel.SEARCH -> SearchTab(model)
+                MainViewModel.FOLLOWING -> FollowingTab(model)
+                MainViewModel.LIBRARY -> LibraryTab(model)
                 else -> SettingsTab(model)
             }
         }
@@ -104,14 +117,13 @@ fun AppScreen(model: MainViewModel) {
                     model.selected = null
                 },
                 onChannel = { model.openChannel(video) },
-                onPlay = {
-                    model.selected = null
-                    model.playing = Playing.Online(video)
-                },
+                onPlay = { model.play(video) },
                 onDownload = { quality ->
                     model.selected = null
                     DownloadService.add(context, video, quality)
-                    model.tab = 2
+                    model.closeChannel()
+                    model.tab = MainViewModel.LIBRARY
+                    model.libraryTab = 2
                 },
             )
         }
@@ -226,7 +238,7 @@ private fun VideoActions(video: Video, saved: Boolean, onWatchLater: () -> Unit,
 }
 
 @Composable
-private fun WatchLaterTab(model: MainViewModel) {
+internal fun WatchLaterTab(model: MainViewModel) {
     LazyColumn(Modifier.fillMaxSize(), state = model.watchLaterState) {
         items(model.watchLater, key = { it.key }) { video -> VideoRow(video) { model.selected = video } }
         if (model.watchLater.isEmpty()) item {
@@ -236,7 +248,7 @@ private fun WatchLaterTab(model: MainViewModel) {
 }
 
 @Composable
-private fun DownloadsTab(onPlay: (Saved) -> Unit) {
+internal fun DownloadsTab(onPlay: (Saved) -> Unit) {
     val context = LocalContext.current
     val jobs by DownloadService.jobs.collectAsStateWithLifecycle()
     val finished by DownloadService.finished.collectAsStateWithLifecycle()

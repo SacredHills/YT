@@ -23,12 +23,15 @@ import io.github.sacredhills.mytube.core.Video
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ChannelScreen(page: ChannelPage, onBack: () -> Unit, onSelect: (Video) -> Unit) {
+fun ChannelScreen(page: ChannelPage, onBack: () -> Unit, onSelect: (Video) -> Unit, following: Boolean, onFollow: () -> Unit) {
     BackHandler(onBack = onBack)
     Column(Modifier.fillMaxSize()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
             Text(page.name, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        if (page.id != null) FilledTonalButton(onClick = onFollow, Modifier.padding(horizontal = 16.dp)) {
+            Text(if (following) "Following" else "Follow")
         }
         TabRow(selectedTabIndex = page.tab) {
             listOf("Videos", "Shorts").forEachIndexed { index, label ->

@@ -37,13 +37,13 @@ private class Bridge(val ready: () -> Unit, val failed: (Int) -> Unit) {
     }
 }
 
-private fun page(id: String) = """
+private fun page(id: String, start: Long) = """
 <!DOCTYPE html>
 <html><head><meta name="viewport" content="width=device-width, initial-scale=1">
 <style>html,body{margin:0;padding:0;background:#000}iframe{position:fixed;top:0;left:0;width:100vw;height:100vh;border:0}</style></head>
 <body>
 <iframe id="player" referrerpolicy="strict-origin" allow="autoplay; encrypted-media"
-  src="https://www.youtube.com/embed/$id?enablejsapi=1&autoplay=1&playsinline=1&fs=0&rel=0&origin=$ORIGIN"></iframe>
+  src="https://www.youtube.com/embed/$id?enablejsapi=1&autoplay=1&playsinline=1&fs=0&rel=0&start=$start&origin=$ORIGIN"></iframe>
 <script src="https://www.youtube.com/iframe_api"></script>
 <script>
 var player;
@@ -60,11 +60,34 @@ function onYouTubeIframeAPIReady() {
 /** YouTube's own player in a web view. [onFailed] is called when it can't show this video. */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-fun YouTubeEmbed(videoId: String, onReady: () -> Unit, onFailed: (String) -> Unit, modifier: Modifier = Modifier) {
+fun YouTubeEmbed(
+    videoId: String,
+    startMs: Long,
+    onReady: () -> Unit,
+    onFailed: (String) -> Unit,
+    onProgress: (position: Long, duration: Long) -> Unit,
+    modifier: Modifier = Modifier,
+) {
     var view by remember { mutableStateOf<WebView?>(null) }
     var ready by remember(videoId) { mutableStateOf(false) }
     val failed by rememberUpdatedState(onFailed)
     val shown by rememberUpdatedState(onReady)
+    val progress by rememberUpdatedState(onProgress)
+
+    // The player only answers when asked, so ask every few seconds.
+    LaunchedEffect(videoId) {
+        while (true) {
+            delay(3_000)
+            view?.evaluateJavascript(
+                "window.player && player.getDuration ? player.getCurrentTime() + ' ' + player.getDuration() : ''"
+            ) { answer ->
+                val times = answer.trim('"').split(' ').mapNotNull { it.toDoubleOrNull() }
+                if (times.size == 2 && times[0] > 0 && times[1] > 0) {
+                    progress((times[0] * 1000).toLong(), (times[1] * 1000).toLong())
+                }
+            }
+        }
+    }
 
     LaunchedEffect(videoId) {
         delay(READY_MS)
@@ -100,7 +123,7 @@ fun YouTubeEmbed(videoId: String, onReady: () -> Unit, onFailed: (String) -> Uni
                         ),
                         "App",
                     )
-                    loadDataWithBaseURL(ORIGIN, page(videoId), "text/html", "utf-8", null)
+                    loadDataWithBaseURL(ORIGIN, page(videoId, startMs / 1000), "text/html", "utf-8", null)
                     view = this
                 }
             },

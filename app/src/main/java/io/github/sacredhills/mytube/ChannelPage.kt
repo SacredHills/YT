@@ -21,7 +21,8 @@ class ChannelPage(private val from: Video, private val scope: CoroutineScope) {
         private set
     var tab by mutableIntStateOf(0)
         private set
-    private var id = from.channelId
+    var id by mutableStateOf(from.channelId)
+        private set
 
     /** The videos or the Shorts, each with its own place in the list. */
     inner class Feed(private val shorts: Boolean) {

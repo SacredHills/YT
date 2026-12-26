@@ -11,6 +11,10 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.sacredhills.mytube.core.Feature
+import io.github.sacredhills.mytube.core.Watched
+import io.github.sacredhills.mytube.core.Sources
+import io.github.sacredhills.mytube.core.History
+import io.github.sacredhills.mytube.core.Followed
 import io.github.sacredhills.mytube.core.Filters
 import io.github.sacredhills.mytube.core.InnerTube
 import io.github.sacredhills.mytube.core.Login
@@ -79,7 +83,89 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
     }
-    var tab by mutableIntStateOf(0)
+    var tab by mutableIntStateOf(HOME)
+    /** Which list the Library tab shows. */
+    var libraryTab by mutableIntStateOf(0)
+
+    private val store = app.getSharedPreferences("library", Context.MODE_PRIVATE)
+    var history by mutableStateOf(History.decode(store.getString("history", null)))
+        private set
+    var searches by mutableStateOf(History.decodeSearches(store.getString("searches", null)))
+        private set
+    var followed by mutableStateOf(History.decodeFollowed(store.getString("followed", null)))
+        private set
+
+    fun play(video: Video) {
+        history = History.opened(history, video)
+        saveHistory()
+        selected = null
+        playing = Playing.Online(video)
+    }
+
+    fun resumeAt(video: Video): Long = history.firstOrNull { it.video.key == video.key }?.resumeAt ?: 0
+
+    fun reached(video: Video, position: Long, duration: Long) {
+        history = History.reached(history, video.key, position, duration)
+        saveHistory()
+    }
+
+    fun forget(video: Video) {
+        history = history.filterNot { it.video.key == video.key }
+        saveHistory()
+    }
+
+    fun clearHistory() {
+        history = emptyList()
+        searches = emptyList()
+        saveHistory()
+        store.edit().remove("searches").apply()
+    }
+
+    private fun saveHistory() = store.edit().putString("history", History.encode(history)).apply()
+
+    fun isFollowed(channelId: String?) = followed.any { it.id == channelId }
+
+    fun toggleFollow(channelId: String, name: String) {
+        followed = if (isFollowed(channelId)) followed.filterNot { it.id == channelId }
+        else followed + Followed(channelId, name)
+        store.edit().putString("followed", History.encodeFollowed(followed)).apply()
+    }
+
+    fun openFollowed(channel: Followed) {
+        openChannel(Video("", "", channel.name, null, null, null, "", false, channelId = channel.id))
+    }
+
+    /** New uploads from followed channels, newest first. */
+    val following = Feed(
+        viewModelScope,
+        basis = { followed.map { it.id } },
+        requests = { followed.map { channel -> { InnerTube.channel(channel.id).videos.take(10) } } },
+        combine = { lists -> lists.flatten().sortedByDescending { it.timestamp ?: 0 } },
+    )
+
+    /** Suggestions built on the phone from what has been watched, followed and searched for. */
+    val home = Feed(
+        viewModelScope,
+        basis = {
+            listOf(history.take(3).map { it.video.key }, searches.take(3), followed.map { it.id }, signedIn)
+        },
+        requests = {
+            val account = if (signedIn) listOf({ InnerTube.home() }) else emptyList()
+            val related = history.map { it.video }.filter { it.source == Source.YOUTUBE && !it.isShort }.take(3)
+                .map { video -> { InnerTube.related(video.id).take(15) } }
+            val channels = followed.shuffled().take(4)
+                .map { channel -> { InnerTube.channel(channel.id).videos.take(4) } }
+            val asked = searches.take(3)
+                .map { words -> { InnerTube.search(words, Filters()).videos.take(10) } }
+            account + related + channels + asked
+        },
+        combine = { lists ->
+            val seen = history.map { it.video.key }.toSet()
+            // Blocked channels and words apply here too.
+            val blocks = Filters(blockedChannels = filters.blockedChannels, blockedWords = filters.blockedWords)
+            Search.apply(Sources.interleave(lists).distinctBy { it.key }.filterNot { it.key in seen }, blocks)
+        },
+    )
     var channel by mutableStateOf<ChannelPage?>(null)
         private set
     val resultsState = LazyListState()
@@ -136,13 +222,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (query.isBlank()) return
         if (!more) {
             channel = null
-            tab = 0
+            tab = SEARCH
             resultsState.requestScrollToItem(0)
             val id = Search.videoId(query)
             if (id != null) {
                 openVideo(id)
                 return
             }
+            searches = History.searched(searches, query)
+            store.edit().putString("searches", History.encodeSearches(searches)).apply()
             results = emptyList()
             session = SearchSession(query, filters, source?.let { listOf(it) } ?: Source.entries)
             note = null
@@ -161,7 +249,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun openChannel(video: Video) {
         selected = null
         playing = null
-        tab = 0
         channel = ChannelPage(video, viewModelScope).also { it.show(0) }
     }
 
@@ -267,5 +354,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         )
     }.getOrDefault(Filters())
 
-    private companion object { const val PAGE = 20 }
+    companion object {
+        private const val PAGE = 20
+        const val HOME = 0
+        const val SEARCH = 1
+        const val FOLLOWING = 2
+        const val LIBRARY = 3
+        const val SETTINGS = 4
+    }
 }
