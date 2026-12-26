@@ -73,6 +73,7 @@ fun PlayerScreen(
     var resumeAt by remember(playing) { mutableLongStateOf(0L) }
     var loadedIn by remember(playing) { mutableStateOf<Long?>(null) }
     var loading by remember { mutableStateOf(true) }
+    var quick by remember(playing) { mutableStateOf(false) }
     var storyboard by remember(playing) { mutableStateOf<Storyboard?>(null) }
     var scrub by remember { mutableStateOf<Long?>(null) }
     var fullscreen by remember { mutableStateOf(false) }
@@ -136,6 +137,7 @@ fun PlayerScreen(
                     }
                     loadedIn = System.currentTimeMillis() - started
                     storyboard = stream.storyboard
+                    quick = stream.quick
                     setStream(player, stream)
                     if (resumeAt > 0) player.seekTo(resumeAt)
                 }
@@ -255,7 +257,9 @@ fun PlayerScreen(
                 Text("Getting the video. The first time can take a while.", color = Color.Gray)
             }
             loadedIn?.let {
-                Text("Address found in %.1f s".format(it / 1000.0), color = Color.Gray,
+                Text(
+                    "Address found in %.1f s ".format(it / 1000.0) + if (quick) "(direct)" else "(yt-dlp)",
+                    color = Color.Gray,
                     style = MaterialTheme.typography.bodySmall)
             }
             if (playing is Playing.Online) TextButton(onClick = { onWatchLater(playing.video) }) {

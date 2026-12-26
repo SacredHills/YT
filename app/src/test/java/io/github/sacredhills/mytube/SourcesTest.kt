@@ -1,10 +1,13 @@
 package io.github.sacredhills.mytube
 
+import io.github.sacredhills.mytube.core.Fast
 import io.github.sacredhills.mytube.core.Formats
 import io.github.sacredhills.mytube.core.Source
 import io.github.sacredhills.mytube.core.Sources
 import io.github.sacredhills.mytube.core.Video
 import io.github.sacredhills.mytube.core.VideoList
+import java.net.HttpURLConnection
+import java.net.URL
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
@@ -53,6 +56,33 @@ class SourcesTest {
         val result = runCatching { Sources.search(source, query, 1) }
         println("LIVE ${source.label}: " + result.fold({ "${it.videos.size} more=${it.hasMore} first=${it.videos.firstOrNull()}" }, { "failed: $it" }))
     }
+
+    /** Finds a video, asks for its address, and fetches the start of what that points to. */
+    private fun liveAddress(source: Source, query: String) {
+        assumeTrue(System.getenv("LIVE_YOUTUBE") != null)
+        val result = runCatching {
+            val video = Sources.search(source, query, 1).videos.first()
+            val started = System.currentTimeMillis()
+            val stream = Fast.stream(video.url, 720) ?: return@runCatching "no direct address for ${video.url}"
+            val took = System.currentTimeMillis() - started
+            val connection = URL(stream.videoUrl).openConnection() as HttpURLConnection
+            stream.headers.forEach { (name, value) -> connection.setRequestProperty(name, value) }
+            connection.setRequestProperty("Range", "bytes=0-999")
+            val start = String(connection.inputStream.use { it.readNBytes(200) }).take(60).replace("\n", " ")
+            "direct in $took ms, media answered ${connection.responseCode}: $start"
+        }
+        println("LIVE address ${source.label}: " + result.fold({ it }, { "failed: $it" }))
+    }
+
+    @Test fun readsDirectAddresses() {
+        assertEquals("https://m", Fast.parseDailymotion("""{"qualities":{"auto":[{"url":"https://m"}]}}""", emptyMap())?.videoUrl)
+        assertEquals("https://v", Fast.parseBilibili("""{"data":{"durl":[{"url":"https://v"}]}}""", emptyMap())?.videoUrl)
+        assertEquals(null, Fast.parseBilibili("""{"data":{"durl":[{"url":"a"},{"url":"b"}]}}""", emptyMap()))
+    }
+
+    @Test fun liveBilibiliAddress() = liveAddress(Source.BILIBILI, "cat")
+    @Test fun liveNiconicoAddress() = liveAddress(Source.NICONICO, "cat")
+    @Test fun liveDailymotionAddress() = liveAddress(Source.DAILYMOTION, "cat")
 
     @Test fun liveBilibili() = live(Source.BILIBILI, "cat")
     @Test fun liveNiconico() = live(Source.NICONICO, "cat")

@@ -12,6 +12,8 @@ data class Stream(
     val audioUrl: String?,
     val headers: Map<String, String>,
     val storyboard: Storyboard? = null,
+    /** True when the site gave the address directly, without yt-dlp. */
+    val quick: Boolean = false,
 )
 
 /** YouTube's seek-preview pictures: sheets that each hold a grid of small frames. */

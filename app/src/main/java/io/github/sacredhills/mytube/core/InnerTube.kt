@@ -120,7 +120,7 @@ object InnerTube {
         )
         if (details?.optBoolean("isLive") == true) {
             val playlist = data.optString("hlsManifestUrl").ifBlank { return null }
-            return Stream(playlist, null, headers, board)
+            return Stream(playlist, null, headers, board, quick = true)
         }
         val formats = data.optJSONArray("adaptiveFormats")?.objects()?.filter { it.optString("url").isNotBlank() }
             ?: return null
@@ -134,7 +134,7 @@ object InnerTube {
             .filter { it.optJSONObject("audioTrack")?.optBoolean("audioIsDefault") != false }
             .maxByOrNull { it.optInt("bitrate") }
         if (video == null || audio == null) return null
-        return Stream(video.getString("url"), audio.getString("url"), headers, board)
+        return Stream(video.getString("url"), audio.getString("url"), headers, board, quick = true)
     }
 
     private fun shortSide(format: JSONObject): Int {
