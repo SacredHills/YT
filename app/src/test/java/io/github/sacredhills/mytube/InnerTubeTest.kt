@@ -32,6 +32,31 @@ class InnerTubeTest {
         assertEquals("C", page.videos[0].channel)
     }
 
+    @Test fun picksStreamsFromAPlayerAnswer() {
+        val json = """{"playabilityStatus":{"status":"OK"},"streamingData":{"adaptiveFormats":[
+            {"url":"v360","mimeType":"video/mp4; codecs=\"avc1\"","height":360},
+            {"url":"v720","mimeType":"video/mp4; codecs=\"avc1\"","height":720},
+            {"url":"v1080","mimeType":"video/mp4; codecs=\"avc1\"","height":1080},
+            {"url":"dub","mimeType":"audio/mp4","bitrate":200,"audioTrack":{"audioIsDefault":false}},
+            {"url":"original","mimeType":"audio/mp4","bitrate":100,"audioTrack":{"audioIsDefault":true}}]}}"""
+        val stream = InnerTube.parsePlayer(json, 720)!!
+        assertEquals("v720", stream.videoUrl)
+        assertEquals("original", stream.audioUrl)
+        assertNull(InnerTube.parsePlayer("""{"playabilityStatus":{"status":"LOGIN_REQUIRED"}}""", 720))
+    }
+
+    @Test fun readsShelvesAndShorts() {
+        val json = """{"contents":{"twoColumnSearchResultsRenderer":{"primaryContents":{"sectionListRenderer":{"contents":[
+            {"itemSectionRenderer":{"contents":[
+            {"shelfRenderer":{"content":{"verticalListRenderer":{"items":[{"videoRenderer":{"videoId":"aaaaaaaaaaa"}}]}}}},
+            {"gridShelfViewModel":{"contents":[{"shortsLockupViewModel":{"onTap":{"innertubeCommand":
+            {"reelWatchEndpoint":{"videoId":"bbbbbbbbbbb"}}}}}]}}]}}]}}}}}"""
+        fun ids(shelves: Boolean, shorts: Boolean) = InnerTube.parse(json, 0, shelves, shorts).videos.map { it.id }
+        assertEquals(listOf("aaaaaaaaaaa"), ids(shelves = true, shorts = false))
+        assertEquals(listOf("aaaaaaaaaaa", "bbbbbbbbbbb"), ids(shelves = true, shorts = true))
+        assertEquals(emptyList<String>(), ids(shelves = false, shorts = false))
+    }
+
     @Test fun liveChannelAndPreviewsStillWork() {
         assumeTrue(System.getenv("LIVE_YOUTUBE") != null)
         val results = InnerTube.search("lofi music", Filters()).videos

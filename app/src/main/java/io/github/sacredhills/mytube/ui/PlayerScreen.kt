@@ -48,7 +48,6 @@ import androidx.media3.ui.TimeBar
 import io.github.sacredhills.mytube.Playing
 import io.github.sacredhills.mytube.Streams
 import io.github.sacredhills.mytube.YtDlp
-import io.github.sacredhills.mytube.core.Formats
 import io.github.sacredhills.mytube.core.Storyboard
 import io.github.sacredhills.mytube.core.Stream
 import io.github.sacredhills.mytube.core.Video
@@ -68,7 +67,9 @@ fun PlayerScreen(
 ) {
     val context = LocalContext.current
     var error by remember { mutableStateOf<String?>(null) }
-    var fallback by remember(playing) { mutableStateOf(false) }
+    var attempt by remember(playing) { mutableIntStateOf(0) }
+    var resumeAt by remember(playing) { mutableLongStateOf(0L) }
+    var loadedIn by remember(playing) { mutableStateOf<Long?>(null) }
     var loading by remember { mutableStateOf(true) }
     var storyboard by remember(playing) { mutableStateOf<Storyboard?>(null) }
     var scrub by remember { mutableStateOf<Long?>(null) }
@@ -90,12 +91,12 @@ fun PlayerScreen(
         val listener = object : Player.Listener {
             override fun onPlayerError(e: PlaybackException) {
                 // Split audio and video sometimes gets refused; retry once with a single file.
-                if (playing is Playing.Online) {
-                    Streams.forget(playing.video.url, Formats.playback(maxHeight))
-                    Streams.forget(playing.video.url, Formats.FALLBACK)
-                }
-                if (playing is Playing.Online && !fallback) fallback = true
-                else {
+                val choices = Streams.choices(maxHeight)
+                if (playing is Playing.Online) Streams.forget(playing.video.url, choices[attempt])
+                if (playing is Playing.Online && attempt < choices.lastIndex) {
+                    resumeAt = player.currentPosition
+                    attempt++
+                } else {
                     loading = false
                     error = describe(context, e)
                 }
@@ -111,14 +112,15 @@ fun PlayerScreen(
         }
     }
 
-    LaunchedEffect(playing, fallback) {
+    LaunchedEffect(playing, attempt) {
         error = null
         loading = true
         try {
             when (playing) {
                 is Playing.Local -> player.setMediaItem(MediaItem.fromUri(playing.uri))
                 is Playing.Online -> {
-                    val format = if (fallback) Formats.FALLBACK else Formats.playback(maxHeight)
+                    val format = Streams.choices(maxHeight)[attempt]
+                    val started = System.currentTimeMillis()
                     val stream = try {
                         Streams.get(context, playing.video.url, format).await()
                     } catch (e: Exception) {
@@ -126,8 +128,10 @@ fun PlayerScreen(
                         Streams.forget(playing.video.url, format)
                         throw e
                     }
+                    loadedIn = System.currentTimeMillis() - started
                     storyboard = stream.storyboard
                     setStream(player, stream)
+                    if (resumeAt > 0) player.seekTo(resumeAt)
                 }
             }
             player.prepare()
@@ -237,6 +241,10 @@ fun PlayerScreen(
             Text(playing.title, color = Color.White, style = MaterialTheme.typography.titleMedium)
             if (loading && error == null && playing is Playing.Online) {
                 Text("Getting the video. The first time can take a while.", color = Color.Gray)
+            }
+            loadedIn?.let {
+                Text("Address found in %.1f s".format(it / 1000.0), color = Color.Gray,
+                    style = MaterialTheme.typography.bodySmall)
             }
             if (playing is Playing.Online) TextButton(onClick = { onWatchLater(playing.video) }) {
                 Text(if (isSaved(playing.video)) "Remove from Watch later" else "Watch later")

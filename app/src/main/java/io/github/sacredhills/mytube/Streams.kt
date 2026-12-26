@@ -1,6 +1,9 @@
 package io.github.sacredhills.mytube
 
 import android.content.Context
+import io.github.sacredhills.mytube.core.Formats
+import io.github.sacredhills.mytube.core.InnerTube
+import io.github.sacredhills.mytube.core.Search
 import io.github.sacredhills.mytube.core.Stream
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -17,6 +20,11 @@ object Streams {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val entries = mutableMapOf<Pair<String, String>, Entry>()
+    private const val QUICK = "quick:"
+
+    /** What to ask for on each try, best first. */
+    fun choices(maxHeight: Int) = listOf("$QUICK$maxHeight", Formats.playback(maxHeight), Formats.FALLBACK)
+
     private const val KEEP_MS = 2 * 60 * 60 * 1000L // YouTube's addresses expire after some hours
 
     fun get(context: Context, url: String, format: String): Deferred<Stream> {
@@ -28,7 +36,13 @@ object Streams {
             entries.remove(it)?.result?.cancel()
         }
         val app = context.applicationContext
-        val result = scope.async { YtDlp.stream(app, url, format) }
+        val result = scope.async {
+            if (!format.startsWith(QUICK)) return@async YtDlp.stream(app, url, format)
+            // Quick way first; yt-dlp takes over if YouTube refuses it.
+            val height = format.removePrefix(QUICK).toInt()
+            InnerTube.stream(checkNotNull(Search.videoId(url)), height)
+                ?: YtDlp.stream(app, url, Formats.playback(height))
+        }
         entries[key] = Entry(result, now)
         return result
     }

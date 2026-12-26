@@ -31,6 +31,11 @@ fun ChannelScreen(page: ChannelPage, onBack: () -> Unit, onSelect: (Video) -> Un
         if (!page.loading && page.error == null && page.videos.isEmpty()) {
             Text("This channel has no videos.", Modifier.padding(16.dp))
         }
+        AutoLoad(
+            page.listState, page.videos.size,
+            enabled = { page.hasMore && !page.loading && page.error == null },
+            load = page::load,
+        )
         LazyColumn(Modifier.fillMaxSize(), state = page.listState) {
             items(page.videos, key = { it.id }) { video -> VideoRow(video) { onSelect(video) } }
             if (page.hasMore && !page.loading) item {

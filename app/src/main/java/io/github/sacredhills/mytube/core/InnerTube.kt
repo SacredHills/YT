@@ -27,7 +27,11 @@ object InnerTube {
             body.put("query", query.trim())
             Search.spParameter(filters)?.let { body.put("params", it) }
         }
-        return parse(post("search", body), now())
+        // Grouped rows do not follow YouTube's own filters, so leave them out when one is on.
+        val plain = filters.uploadDate == UploadDate.ANY && filters.features.isEmpty()
+        val response = post("search", body)
+        rememberVisitor(response)
+        return parse(response, now(), shelves = plain, shorts = !filters.hideShorts)
     }
 
     /** One page of a channel's uploads, newest first. Blocking. */
@@ -45,6 +49,7 @@ object InnerTube {
 
     /** A video's seek-preview pictures, without starting yt-dlp. Null if YouTube won't say. Blocking. */
     fun storyboard(videoId: String, durationSeconds: Long?): Storyboard? {
+        stream(videoId, 360)?.storyboard?.let { return it }
         val fromApi = runCatching {
             val o = JSONObject(post("player", request().put("videoId", videoId)))
             val length = o.path("videoDetails")?.optString("lengthSeconds")?.toLongOrNull() ?: durationSeconds
@@ -60,6 +65,71 @@ object InnerTube {
         return Storyboard.parseSpec(JSONArray("[$spec]").getString(0), length ?: durationSeconds)
     }
 
+    /** Identifies this app to YouTube as one visitor; without it video requests are often refused. */
+    @Volatile private var visitor: String? = null
+
+    private fun rememberVisitor(response: String) {
+        if (visitor != null) return
+        visitor = JSONObject(response).path("responseContext")?.optString("visitorData")?.ifBlank { null }
+    }
+
+    // The Vision Pro app gets plain stream addresses, with no puzzle to solve first.
+    private const val PLAYER_AGENT = "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) " +
+        "AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15"
+    private const val PLAYER_VERSION = "1.02"
+
+    private fun playerResponse(videoId: String): String {
+        if (visitor == null) runCatching { rememberVisitor(post("visitor_id", request())) }
+        val client = JSONObject()
+            .put("clientName", "VISIONOS").put("clientVersion", PLAYER_VERSION)
+            .put("deviceMake", "Apple").put("deviceModel", "RealityDevice17,1")
+            .put("osName", "visionOS").put("osVersion", "26.5.23O471")
+            .put("userAgent", PLAYER_AGENT).put("hl", "en").put("gl", "US")
+        visitor?.let { client.put("visitorData", it) }
+        val body = JSONObject().put("context", JSONObject().put("client", client))
+            .put("videoId", videoId).put("contentCheckOk", true).put("racyCheckOk", true)
+        val headers = mutableMapOf(
+            "User-Agent" to PLAYER_AGENT,
+            "X-YouTube-Client-Name" to "101",
+            "X-YouTube-Client-Version" to PLAYER_VERSION,
+        )
+        visitor?.let { headers["X-Goog-Visitor-Id"] = it }
+        return post("player", body, headers)
+    }
+
+    /** Stream addresses without yt-dlp, or null if YouTube won't give them this way. Blocking. */
+    fun stream(videoId: String, maxHeight: Int): Stream? =
+        runCatching { parsePlayer(playerResponse(videoId), maxHeight) }.getOrNull()
+
+    fun parsePlayer(json: String, maxHeight: Int): Stream? {
+        val o = JSONObject(json)
+        if (o.path("playabilityStatus")?.optString("status") != "OK") return null
+        val data = o.optJSONObject("streamingData") ?: return null
+        val headers = mapOf("User-Agent" to PLAYER_AGENT)
+        val details = o.optJSONObject("videoDetails")
+        val board = Storyboard.parseSpec(
+            o.path("storyboards", "playerStoryboardSpecRenderer")?.optString("spec"),
+            details?.optString("lengthSeconds")?.toLongOrNull(),
+        )
+        if (details?.optBoolean("isLive") == true) {
+            val playlist = data.optString("hlsManifestUrl").ifBlank { return null }
+            return Stream(playlist, null, headers, board)
+        }
+        val formats = data.optJSONArray("adaptiveFormats")?.objects()?.filter { it.optString("url").isNotBlank() }
+            ?: return null
+        // H.264 and AAC play on every phone. Some videos carry dubbed sound: take the original.
+        val video = formats
+            .filter { it.optString("mimeType").startsWith("video/mp4") && "avc1" in it.optString("mimeType") }
+            .filter { it.optInt("height") in 1..maxHeight }
+            .maxWithOrNull(compareBy({ it.optInt("height") }, { it.optInt("bitrate") }))
+        val audio = formats
+            .filter { it.optString("mimeType").startsWith("audio/mp4") }
+            .filter { it.optJSONObject("audioTrack")?.optBoolean("audioIsDefault") != false }
+            .maxByOrNull { it.optInt("bitrate") }
+        if (video == null || audio == null) return null
+        return Stream(video.getString("url"), audio.getString("url"), headers, board)
+    }
+
     private fun now() = System.currentTimeMillis() / 1000
 
     private fun request(): JSONObject {
@@ -69,12 +139,13 @@ object InnerTube {
         return JSONObject().put("context", JSONObject().put("client", client))
     }
 
-    private fun post(path: String, body: JSONObject): String {
+    private fun post(path: String, body: JSONObject, headers: Map<String, String> = emptyMap()): String {
         val connection = URL("$API$path?prettyPrint=false").openConnection() as HttpURLConnection
         connection.requestMethod = "POST"
         connection.doOutput = true
         connection.setRequestProperty("Content-Type", "application/json")
         connection.setRequestProperty("Origin", "https://www.youtube.com")
+        headers.forEach { (name, value) -> connection.setRequestProperty(name, value) }
         return read(connection) { it.outputStream.use { out -> out.write(body.toString().toByteArray()) } }
     }
 
@@ -98,7 +169,7 @@ object InnerTube {
         }
     }
 
-    fun parse(json: String, now: Long): Page {
+    fun parse(json: String, now: Long, shelves: Boolean = true, shorts: Boolean = false): Page {
         val root = JSONObject(json)
         val sections = root.path("contents", "twoColumnSearchResultsRenderer", "primaryContents",
             "sectionListRenderer")?.optJSONArray("contents")
@@ -112,11 +183,15 @@ object InnerTube {
         val videos = mutableListOf<Video>()
         var next: String? = null
         for (section in sections.objects()) {
-            // Only direct results. Shelves such as "People also watched" ignore the filters.
             section.optJSONObject("itemSectionRenderer")?.optJSONArray("contents")?.objects()?.forEach { item ->
-                val video = item.optJSONObject("videoRenderer")?.let { fromRenderer(it, now) }
-                    ?: item.optJSONObject("lockupViewModel")?.let { fromLockup(it, now) }
-                if (video != null) videos += video
+                videos += directResult(item, now)
+                if (shelves) {
+                    val rows = item.path("shelfRenderer", "content")
+                    val listed = rows?.path("verticalListRenderer")?.optJSONArray("items")
+                        ?: rows?.path("horizontalListRenderer")?.optJSONArray("items")
+                    listed?.objects()?.forEach { videos += directResult(it, now) }
+                }
+                if (shorts) collect(item, "shortsLockupViewModel") { short -> fromShort(short)?.let { videos += it } }
             }
             section.path("continuationItemRenderer", "continuationEndpoint", "continuationCommand")
                 ?.optString("token")?.takeIf { it.isNotBlank() }?.let { next = it }
@@ -150,6 +225,28 @@ object InnerTube {
         return Page(videos.distinctBy { it.id }, next)
     }
 
+    private fun directResult(item: JSONObject, now: Long): List<Video> = listOfNotNull(
+        (item.optJSONObject("videoRenderer") ?: item.optJSONObject("gridVideoRenderer"))
+            ?.let { fromRenderer(it, now) }
+            ?: item.optJSONObject("lockupViewModel")?.let { fromLockup(it, now) }
+    )
+
+    private fun fromShort(o: JSONObject): Video? {
+        val id = o.path("onTap", "innertubeCommand", "reelWatchEndpoint")?.optString("videoId")
+        if (id.isNullOrBlank()) return null
+        val text = o.optJSONObject("overlayMetadata")
+        return Video(
+            id = id,
+            title = text?.path("primaryText")?.optString("content") ?: id,
+            channel = null,
+            durationSeconds = null,
+            views = count(text?.path("secondaryText")?.optString("content")),
+            timestamp = null,
+            thumbnail = thumbnail(id),
+            isLive = false,
+        )
+    }
+
     private fun fromRenderer(o: JSONObject, now: Long): Video? {
         val id = o.optString("videoId").ifBlank { return null }
         if (o.optJSONObject("navigationEndpoint")?.has("reelWatchEndpoint") == true) return null // Short
@@ -158,13 +255,15 @@ object InnerTube {
         return Video(
             id = id,
             title = text(o.optJSONObject("title")) ?: id,
-            channel = text(o.optJSONObject("ownerText")) ?: text(o.optJSONObject("longBylineText")),
+            channel = text(o.optJSONObject("ownerText")) ?: text(o.optJSONObject("longBylineText"))
+                ?: text(o.optJSONObject("shortBylineText")),
             durationSeconds = seconds(text(o.optJSONObject("lengthText"))),
             views = count(text(o.optJSONObject("viewCountText"))),
             timestamp = since(text(o.optJSONObject("publishedTimeText")), now),
             thumbnail = thumbnails?.optJSONObject(thumbnails.length() - 1)?.optString("url") ?: thumbnail(id),
             isLive = live,
-            channelId = channelId(o.optJSONObject("ownerText") ?: o.optJSONObject("longBylineText")),
+            channelId = channelId(o.optJSONObject("ownerText") ?: o.optJSONObject("longBylineText")
+                ?: o.optJSONObject("shortBylineText")),
         )
     }
 

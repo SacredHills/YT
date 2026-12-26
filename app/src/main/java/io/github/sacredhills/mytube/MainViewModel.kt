@@ -92,7 +92,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             wanted = 0
         }
         val current = session ?: return
-        wanted += PAGE
+        wanted = if (more) results.size + PAGE else PAGE
         searched = true
         launchLoading {
             current.load(getApplication(), wanted) { results = it }

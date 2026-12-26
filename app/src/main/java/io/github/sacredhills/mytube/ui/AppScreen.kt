@@ -29,7 +29,6 @@ import io.github.sacredhills.mytube.MainViewModel
 import io.github.sacredhills.mytube.Playing
 import io.github.sacredhills.mytube.Saved
 import io.github.sacredhills.mytube.Streams
-import io.github.sacredhills.mytube.core.Formats
 import io.github.sacredhills.mytube.core.Quality
 import io.github.sacredhills.mytube.core.Video
 import kotlinx.coroutines.Dispatchers
@@ -83,7 +82,7 @@ fun AppScreen(model: MainViewModel) {
 
     model.selected?.let { video ->
         // Start working out the stream now, so it is further along when Play is tapped.
-        LaunchedEffect(video.id) { Streams.get(context, video.url, Formats.playback(model.maxHeight)) }
+        LaunchedEffect(video.id) { Streams.get(context, video.url, Streams.choices(model.maxHeight)[0]) }
         ModalBottomSheet(onDismissRequest = { model.selected = null }) {
             VideoActions(
                 video,
@@ -150,6 +149,10 @@ private fun SearchTab(model: MainViewModel) {
         if (model.searched && !model.loading && model.message == null && model.results.isEmpty()) {
             Text("No videos match. Try loosening the filters.", Modifier.padding(16.dp))
         }
+        AutoLoad(
+            model.resultsState, model.results.size,
+            enabled = { model.searched && model.hasMore && !model.loading && model.message == null },
+        ) { model.search(more = true) }
         LazyColumn(Modifier.fillMaxSize(), state = model.resultsState) {
             items(model.results, key = { it.id }) { video -> VideoRow(video) { model.selected = video } }
             if (model.searched && model.hasMore && !model.loading) item {
