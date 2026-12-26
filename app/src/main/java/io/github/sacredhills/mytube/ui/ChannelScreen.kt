@@ -82,7 +82,7 @@ fun ChannelScreen(page: ChannelPage, onBack: () -> Unit, onSelect: (Video) -> Un
 }
 
 @Composable
-private fun ShortCard(video: Video, modifier: Modifier, onClick: () -> Unit) {
+internal fun ShortCard(video: Video, modifier: Modifier, onClick: () -> Unit) {
     Column(modifier.clickable(onClick = onClick).padding(bottom = 8.dp)) {
         AsyncImage(
             model = video.thumbnail, contentDescription = null, contentScale = ContentScale.Crop,

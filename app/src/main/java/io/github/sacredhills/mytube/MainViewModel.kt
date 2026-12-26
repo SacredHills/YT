@@ -330,7 +330,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private fun save(f: Filters) {
         val o = JSONObject()
             .put("priority", f.priority.name).put("uploadDate", f.uploadDate.name).put("order", f.order.name)
-            .put("features", JSONArray(f.features.map { it.name })).put("hideShorts", f.hideShorts)
+            .put("features", JSONArray(f.features.map { it.name })).put("hideShorts", f.hideShorts).put("shortsOnly", f.shortsOnly)
             .putOpt("minMinutes", f.minMinutes).putOpt("maxMinutes", f.maxMinutes).putOpt("minViews", f.minViews)
             .put("only", f.onlyChannels).put("blockedChannels", f.blockedChannels).put("words", f.blockedWords)
         prefs.edit().putString("filters", o.toString()).apply()
@@ -345,6 +345,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             order = Order.valueOf(o.getString("order")),
             features = (0 until features.length()).map { Feature.valueOf(features.getString(it)) }.toSet(),
             hideShorts = o.getBoolean("hideShorts"),
+            shortsOnly = o.optBoolean("shortsOnly"),
             minMinutes = if (o.has("minMinutes")) o.getInt("minMinutes") else null,
             maxMinutes = if (o.has("maxMinutes")) o.getInt("maxMinutes") else null,
             minViews = if (o.has("minViews")) o.getLong("minViews") else null,

@@ -27,6 +27,7 @@ data class Filters(
     val order: Order = Order.DEFAULT,
     val features: Set<Feature> = emptySet(),
     val hideShorts: Boolean = true,
+    val shortsOnly: Boolean = false,
     val minMinutes: Int? = null,
     val maxMinutes: Int? = null,
     val minViews: Long? = null,
@@ -40,14 +41,14 @@ data class Filters(
             val d = Filters()
             return listOf(
                 priority != d.priority, uploadDate != d.uploadDate, order != d.order,
-                hideShorts != d.hideShorts, minMinutes != null, maxMinutes != null, minViews != null,
+                hideShorts != d.hideShorts, shortsOnly, minMinutes != null, maxMinutes != null, minViews != null,
                 onlyChannels.isNotBlank(), blockedChannels.isNotBlank(), blockedWords.isNotBlank(),
             ).count { it } + features.size
         }
 
     /** True when some results are thrown away on the phone, so more must be fetched. */
     val filtersLocally: Boolean
-        get() = minMinutes != null || maxMinutes != null || minViews != null ||
+        get() = shortsOnly || minMinutes != null || maxMinutes != null || minViews != null ||
             onlyChannels.isNotBlank() || blockedChannels.isNotBlank() || blockedWords.isNotBlank()
 }
 
@@ -93,7 +94,8 @@ object Search {
         }
         if (f.uploadDate != UploadDate.ANY) filters.field(1, f.uploadDate.code)
         // type = video. YouTube's "Videos" type also leaves Shorts out.
-        if (f.hideShorts) filters.field(2, 1)
+        if (f.shortsOnly) filters.field(2, 9) // type = Shorts
+        else if (f.hideShorts) filters.field(2, 1)
         // Only the "over 20 minutes" bucket is sent; exact limits are applied on the phone.
         if ((f.minMinutes ?: 0) >= 20) filters.field(3, 2)
         f.features.sortedBy { it.field }.forEach { filters.field(it.field, 1) }
@@ -161,9 +163,12 @@ object Search {
         val words = terms(f.blockedWords)
         val kept = videos.filter { v ->
             val channel = v.channel.orEmpty().lowercase()
+            // Search results don't say how long a Short is, but none is over three minutes.
             val length = v.durationSeconds
-            (f.minMinutes == null || (length != null && length >= f.minMinutes * 60L)) &&
-                (f.maxMinutes == null || (length != null && length <= f.maxMinutes * 60L)) &&
+            val unknownShort = length == null && v.isShort
+            (!f.shortsOnly || v.isShort) &&
+                (f.minMinutes == null || (length != null && length >= f.minMinutes * 60L) || (unknownShort && f.minMinutes == 0)) &&
+                (f.maxMinutes == null || (length != null && length <= f.maxMinutes * 60L) || (unknownShort && f.maxMinutes >= 3)) &&
                 (f.minViews == null || (v.views ?: -1) >= f.minViews) &&
                 (only.isEmpty() || only.any { it in channel }) &&
                 blocked.none { it in channel } &&

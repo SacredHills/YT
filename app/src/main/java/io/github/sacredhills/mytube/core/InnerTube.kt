@@ -41,7 +41,7 @@ object InnerTube {
         val plain = filters.uploadDate == UploadDate.ANY && filters.features.isEmpty()
         val response = postAsUser("search", body)
         rememberVisitor(response)
-        return parse(response, now(), shelves = plain, shorts = !filters.hideShorts)
+        return parse(response, now(), shelves = plain, shorts = !filters.hideShorts || filters.shortsOnly)
     }
 
     /** One page of a channel's videos or Shorts, newest first. Blocking. */
@@ -248,15 +248,15 @@ object InnerTube {
                         ?: rows?.path("horizontalListRenderer")?.optJSONArray("items")
                     listed?.objects()?.forEach { videos += directResult(it, now) }
                 }
-                if (shorts) {
-                    collect(item, "shortsLockupViewModel") { short -> fromShort(short)?.let { videos += it } }
-                    collect(item, "reelItemRenderer") { short -> fromReel(short)?.let { videos += it } }
-                }
+            }
+            if (shorts) {
+                collect(section, "shortsLockupViewModel") { short -> fromShort(short)?.let { videos += it } }
+                collect(section, "reelItemRenderer") { short -> fromReel(short)?.let { videos += it } }
             }
             section.path("continuationItemRenderer", "continuationEndpoint", "continuationCommand")
                 ?.optString("token")?.takeIf { it.isNotBlank() }?.let { next = it }
         }
-        return Page(videos.distinctBy { it.id }, next)
+        return Page(videos.filter { shorts || !it.isShort }.distinctBy { it.id }, next)
     }
 
     fun parseChannel(json: String, channelId: String, now: Long): Page {
@@ -371,7 +371,10 @@ object InnerTube {
 
     private fun fromRenderer(o: JSONObject, now: Long): Video? {
         val id = o.optString("videoId").ifBlank { return null }
-        if (o.optJSONObject("navigationEndpoint")?.has("reelWatchEndpoint") == true) return null // Short
+        val short = o.optJSONObject("navigationEndpoint")?.let {
+            it.has("reelWatchEndpoint") ||
+                it.path("commandMetadata", "webCommandMetadata")?.optString("url")?.startsWith("/shorts/") == true
+        } == true
         val live = o.optJSONArray("badges")?.toString()?.contains("BADGE_STYLE_TYPE_LIVE_NOW") == true
         val thumbnails = o.optJSONObject("thumbnail")?.optJSONArray("thumbnails")
         return Video(
@@ -384,6 +387,7 @@ object InnerTube {
             timestamp = since(text(o.optJSONObject("publishedTimeText")), now),
             thumbnail = thumbnails?.optJSONObject(thumbnails.length() - 1)?.optString("url") ?: thumbnail(id),
             isLive = live,
+            isShort = short,
             channelId = channelId(o.optJSONObject("ownerText") ?: o.optJSONObject("longBylineText")
                 ?: o.optJSONObject("shortBylineText")),
         )

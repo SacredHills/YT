@@ -50,7 +50,17 @@ fun FilterSheet(current: Filters, onDismiss: () -> Unit, onApply: (Filters) -> U
 
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Hide Shorts", Modifier.weight(1f))
-                Switch(checked = f.hideShorts, onCheckedChange = { f = f.copy(hideShorts = it) })
+                Switch(
+                    checked = f.hideShorts,
+                    onCheckedChange = { f = f.copy(hideShorts = it, shortsOnly = f.shortsOnly && !it) },
+                )
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Shorts only (YouTube)", Modifier.weight(1f))
+                Switch(
+                    checked = f.shortsOnly,
+                    onCheckedChange = { f = f.copy(shortsOnly = it, hideShorts = f.hideShorts && !it) },
+                )
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 NumberField("Min minutes", min, Modifier.weight(1f)) { min = it }

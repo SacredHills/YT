@@ -24,8 +24,11 @@ class SearchSession(private val query: String, private val filters: Filters, sou
 
     // Asked for everything, YouTube fills pages with Shorts and sends few other videos. So to show
     // both, it is searched twice: once for videos only, once for the mix that has the Shorts.
-    private val feeds = sources.flatMap { source ->
-        if (source != Source.YOUTUBE || filters.hideShorts) listOf(Feed(source, filters))
+    // Only YouTube has Shorts. For those alone, ask both for Shorts and for the mix, which has more.
+    private val feeds = (if (filters.shortsOnly) listOf(Source.YOUTUBE) else sources).flatMap { source ->
+        if (source == Source.YOUTUBE && filters.shortsOnly) {
+            listOf(Feed(source, filters), Feed(source, filters.copy(shortsOnly = false, hideShorts = false)))
+        } else if (source != Source.YOUTUBE || filters.hideShorts) listOf(Feed(source, filters))
         else listOf(Feed(source, filters.copy(hideShorts = true)), Feed(source, filters))
     }
     private var raw = emptyList<Video>()

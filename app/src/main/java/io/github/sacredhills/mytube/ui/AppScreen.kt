@@ -187,11 +187,20 @@ private fun SearchTab(model: MainViewModel) {
             Text("No videos match. Try loosening the filters.", Modifier.padding(16.dp))
         }
         AutoLoad(
-            model.resultsState, model.results.size,
+            model.resultsState,
+            if (model.filters.shortsOnly) (model.results.size + 1) / 2 else model.results.size,
             enabled = { model.searched && model.hasMore && !model.loading && model.message == null },
         ) { model.search(more = true) }
         LazyColumn(Modifier.fillMaxSize(), state = model.resultsState) {
-            items(model.results, key = { it.key }) { video -> VideoRow(video) { model.selected = video } }
+            // Shorts are tall, so on their own they sit two to a row.
+            val grid = model.filters.shortsOnly
+            items(model.results.chunked(if (grid) 2 else 1), key = { it.first().key }) { row ->
+                if (!grid) VideoRow(row.first()) { model.selected = row.first() }
+                else Row(Modifier.padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    row.forEach { video -> ShortCard(video, Modifier.weight(1f)) { model.selected = video } }
+                    if (row.size == 1) Spacer(Modifier.weight(1f))
+                }
+            }
             if (model.searched && model.hasMore && !model.loading) item {
                 TextButton(onClick = { model.search(more = true) }, Modifier.fillMaxWidth()) { Text("Load more") }
             }

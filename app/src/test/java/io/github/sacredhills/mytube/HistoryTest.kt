@@ -5,6 +5,7 @@ import io.github.sacredhills.mytube.core.Followed
 import io.github.sacredhills.mytube.core.age
 import io.github.sacredhills.mytube.core.History
 import io.github.sacredhills.mytube.core.InnerTube
+import io.github.sacredhills.mytube.core.Search
 import io.github.sacredhills.mytube.core.Video
 import io.github.sacredhills.mytube.core.Watched
 import java.net.HttpURLConnection
@@ -37,6 +38,27 @@ class HistoryTest {
         assertEquals(searches, History.decodeSearches(History.encodeSearches(searches)))
         val followed = listOf(Followed("UC1", "One"))
         assertEquals(followed, History.decodeFollowed(History.encodeFollowed(followed)))
+    }
+
+    @Test fun keepsOnlyShorts() {
+        val short = video("s").copy(isShort = true)
+        val long = video("l").copy(durationSeconds = 600)
+        val only = Filters(shortsOnly = true, hideShorts = false, maxMinutes = 5)
+        assertEquals(listOf(short), Search.apply(listOf(short, long), only))
+    }
+
+    @Test fun liveShortsOnly() {
+        assumeTrue(System.getenv("LIVE_YOUTUBE") != null)
+        for (query in listOf("cat", "mrbeast", "cooking")) {
+            val only = InnerTube.search(query, Filters(shortsOnly = true, hideShorts = false))
+            val mixed = InnerTube.search(query, Filters(hideShorts = false)).videos
+            println("LIVE shorts only $query: filter=${only.videos.size} shorts=${only.videos.count { it.isShort }} more=${only.next != null}; " +
+                "mixed=${mixed.size} shorts=${mixed.count { it.isShort }}, first 20 have ${mixed.take(20).count { it.isShort }}")
+            only.next?.let {
+                val two = InnerTube.search(query, Filters(shortsOnly = true, hideShorts = false), it)
+                println("LIVE shorts only page two: ${two.videos.size} shorts=${two.videos.count { v -> v.isShort }}")
+            }
+        }
     }
 
     @Test fun tellsHowLongAgo() {
