@@ -1,6 +1,7 @@
 package io.github.sacredhills.mytube.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -8,13 +9,17 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
 import io.github.sacredhills.mytube.ChannelPage
 import io.github.sacredhills.mytube.core.Video
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ChannelScreen(page: ChannelPage, onBack: () -> Unit, onSelect: (Video) -> Unit) {
     BackHandler(onBack = onBack)
@@ -23,24 +28,54 @@ fun ChannelScreen(page: ChannelPage, onBack: () -> Unit, onSelect: (Video) -> Un
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
             Text(page.name, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        if (page.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
-        page.error?.let {
-            Text(it, Modifier.padding(16.dp), color = MaterialTheme.colorScheme.error)
-            TextButton(onClick = page::load) { Text("Try again") }
-        }
-        if (!page.loading && page.error == null && page.videos.isEmpty()) {
-            Text("This channel has no videos.", Modifier.padding(16.dp))
-        }
-        AutoLoad(
-            page.listState, page.videos.size,
-            enabled = { page.hasMore && !page.loading && page.error == null },
-            load = page::load,
-        )
-        LazyColumn(Modifier.fillMaxSize(), state = page.listState) {
-            items(page.videos, key = { it.id }) { video -> VideoRow(video) { onSelect(video) } }
-            if (page.hasMore && !page.loading) item {
-                TextButton(onClick = page::load, Modifier.fillMaxWidth()) { Text("Load more") }
+        TabRow(selectedTabIndex = page.tab) {
+            listOf("Videos", "Shorts").forEachIndexed { index, label ->
+                Tab(selected = page.tab == index, onClick = { page.show(index) }, text = { Text(label) })
             }
         }
+        val feed = page.feed
+        val shorts = page.tab == 1
+        if (feed.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+        feed.error?.let {
+            Text(it, Modifier.padding(16.dp), color = MaterialTheme.colorScheme.error)
+            TextButton(onClick = feed::load) { Text("Try again") }
+        }
+        if (feed.loaded && feed.videos.isEmpty()) {
+            Text(if (shorts) "This channel has no Shorts." else "This channel has no videos.", Modifier.padding(16.dp))
+        }
+        // Shorts are tall, so they sit two to a row.
+        val rows = feed.videos.chunked(if (shorts) 2 else 1)
+        // Each tab gets its own list, so that each keeps its place.
+        key(page.tab) {
+            AutoLoad(
+                feed.listState, rows.size,
+                enabled = { feed.hasMore && !feed.loading && feed.error == null },
+                load = feed::load,
+            )
+            LazyColumn(Modifier.fillMaxSize(), state = feed.listState) {
+                items(rows, key = { it.first().id }) { row ->
+                    if (!shorts) VideoRow(row.first()) { onSelect(row.first()) }
+                    else Row(Modifier.padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        row.forEach { video -> ShortCard(video, Modifier.weight(1f)) { onSelect(video) } }
+                        if (row.size == 1) Spacer(Modifier.weight(1f))
+                    }
+                }
+                if (feed.hasMore && !feed.loading) item {
+                    TextButton(onClick = feed::load, Modifier.fillMaxWidth()) { Text("Load more") }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ShortCard(video: Video, modifier: Modifier, onClick: () -> Unit) {
+    Column(modifier.clickable(onClick = onClick).padding(bottom = 8.dp)) {
+        AsyncImage(
+            model = video.thumbnail, contentDescription = null, contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxWidth().aspectRatio(9f / 16f),
+        )
+        Text(video.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+        video.views?.let { Text("${compact(it)} views", style = MaterialTheme.typography.bodySmall) }
     }
 }

@@ -50,6 +50,26 @@ class InnerTubeTest {
         assertTrue(!InnerTube.saysSignedIn("""{"params":[{"key":"logged_in","value":"0"}]}"""))
     }
 
+    @Test fun readsAChannelsShorts() {
+        val json = """{"metadata":{"channelMetadataRenderer":{"title":"Name"}},"contents":{"twoColumnBrowseResultsRenderer":{"tabs":[
+            {"tabRenderer":{}},{"tabRenderer":{"content":{"richGridRenderer":{"contents":[{"richItemRenderer":{"content":
+            {"shortsLockupViewModel":{"onTap":{"innertubeCommand":{"reelWatchEndpoint":{"videoId":"aaaaaaaaaaa"}}},
+            "overlayMetadata":{"primaryText":{"content":"A"},"secondaryText":{"content":"2K views"}}}}}}]}}}}]}}}"""
+        val video = InnerTube.parseChannel(json, "UC1", 0).videos.single()
+        assertEquals(listOf("aaaaaaaaaaa", "A", "Name", "UC1"), listOf(video.id, video.title, video.channel, video.channelId))
+        assertEquals(2000L, video.views)
+    }
+
+    @Test fun liveChannelShortsStillWork() {
+        assumeTrue(System.getenv("LIVE_YOUTUBE") != null)
+        val first = InnerTube.channel("UCX6OQ3DkcsbYNE6H8uQQuVA", shorts = true)
+        println("LIVE shorts: ${first.videos.size}, first=${first.videos.firstOrNull()}")
+        assertTrue(first.videos.isNotEmpty())
+        val second = InnerTube.channel("UCX6OQ3DkcsbYNE6H8uQQuVA", first.next, shorts = true)
+        println("LIVE shorts page two: ${second.videos.size}")
+        assertTrue(second.videos.isNotEmpty())
+    }
+
     @Test fun readsShelvesAndShorts() {
         val json = """{"contents":{"twoColumnSearchResultsRenderer":{"primaryContents":{"sectionListRenderer":{"contents":[
             {"itemSectionRenderer":{"contents":[

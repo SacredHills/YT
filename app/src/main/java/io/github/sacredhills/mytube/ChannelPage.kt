@@ -2,6 +2,7 @@ package io.github.sacredhills.mytube
 
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import io.github.sacredhills.mytube.core.InnerTube
@@ -17,40 +18,57 @@ import kotlinx.coroutines.withContext
 class ChannelPage(private val from: Video, private val scope: CoroutineScope) {
     var name by mutableStateOf(from.channel ?: "Channel")
         private set
-    var videos by mutableStateOf<List<Video>>(emptyList())
+    var tab by mutableIntStateOf(0)
         private set
-    var loading by mutableStateOf(false)
-        private set
-    var error by mutableStateOf<String?>(null)
-        private set
-    var hasMore by mutableStateOf(false)
-        private set
-
-    val listState = LazyListState()
     private var id = from.channelId
-    private var token: String? = null
 
-    fun load() {
-        if (loading) return
-        loading = true
-        error = null
-        scope.launch {
-            try {
-                val page = withContext(Dispatchers.IO) {
-                    val channel = id ?: channelIdFor(from.id) ?: error("Could not find this video's channel")
-                    id = channel
-                    InnerTube.channel(channel, token)
+    /** The videos or the Shorts, each with its own place in the list. */
+    inner class Feed(private val shorts: Boolean) {
+        var videos by mutableStateOf<List<Video>>(emptyList())
+            private set
+        var loading by mutableStateOf(false)
+            private set
+        var error by mutableStateOf<String?>(null)
+            private set
+        var hasMore by mutableStateOf(false)
+            private set
+        var loaded by mutableStateOf(false)
+            private set
+
+        val listState = LazyListState()
+        private var token: String? = null
+
+        fun load() {
+            if (loading) return
+            loading = true
+            error = null
+            scope.launch {
+                try {
+                    val page = withContext(Dispatchers.IO) {
+                        val channel = id ?: channelIdFor(from.id) ?: error("Could not find this video's channel")
+                        id = channel
+                        InnerTube.channel(channel, token, shorts)
+                    }
+                    videos = (videos + page.videos).distinctBy { it.id }
+                    page.videos.firstOrNull()?.channel?.let { name = it }
+                    token = page.next
+                    hasMore = page.next != null
+                    loaded = true
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    error = e.message ?: "Could not load the channel"
                 }
-                videos = (videos + page.videos).distinctBy { it.id }
-                page.videos.firstOrNull()?.channel?.let { name = it }
-                token = page.next
-                hasMore = page.next != null
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                error = e.message ?: "Could not load the channel"
+                loading = false
             }
-            loading = false
         }
+    }
+
+    val feeds = listOf(Feed(shorts = false), Feed(shorts = true))
+    val feed get() = feeds[tab]
+
+    fun show(index: Int) {
+        tab = index
+        if (!feed.loaded) feed.load()
     }
 }

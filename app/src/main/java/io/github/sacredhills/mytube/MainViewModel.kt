@@ -147,7 +147,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         selected = null
         playing = null
         tab = 0
-        channel = ChannelPage(video, viewModelScope).also { it.load() }
+        channel = ChannelPage(video, viewModelScope).also { it.show(0) }
     }
 
     fun closeChannel() {

@@ -36,6 +36,7 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
@@ -75,6 +76,7 @@ fun PlayerScreen(
     var scrub by remember { mutableStateOf<Long?>(null) }
     var fullscreen by remember { mutableStateOf(false) }
     var controls by remember { mutableStateOf(true) }
+    var tall by remember(playing) { mutableStateOf(false) }
     val player = remember {
         // Start once a second of video has arrived instead of the default 2.5.
         val buffering = DefaultLoadControl.Builder()
@@ -89,6 +91,9 @@ fun PlayerScreen(
 
     DisposableEffect(player) {
         val listener = object : Player.Listener {
+            override fun onVideoSizeChanged(videoSize: VideoSize) {
+                if (videoSize.width > 0) tall = videoSize.height > videoSize.width
+            }
             override fun onPlayerError(e: PlaybackException) {
                 // Split audio and video sometimes gets refused; retry once with a single file.
                 val choices = Streams.choices(maxHeight)
@@ -159,7 +164,9 @@ fun PlayerScreen(
             if (landscape) activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
         } else {
             fullscreen = true
-            activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            activity.requestedOrientation =
+                if (tall) ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+                else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         }
     }
 
@@ -193,7 +200,11 @@ fun PlayerScreen(
             .then(if (immersive) Modifier else Modifier.systemBarsPadding()),
     ) {
         Box(
-            if (immersive) Modifier.fillMaxSize() else Modifier.fillMaxWidth().aspectRatio(16f / 9f),
+            when {
+                immersive -> Modifier.fillMaxSize()
+                tall -> Modifier.fillMaxWidth().weight(1f)
+                else -> Modifier.fillMaxWidth().aspectRatio(16f / 9f)
+            },
             contentAlignment = Alignment.Center,
         ) {
             AndroidView(

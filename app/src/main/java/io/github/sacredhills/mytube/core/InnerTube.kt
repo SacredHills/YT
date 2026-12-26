@@ -22,6 +22,7 @@ object InnerTube {
     private const val API = "https://www.youtube.com/youtubei/v1/"
     /** Selects a channel's "Videos" tab, which leaves out Shorts and past streams. */
     private const val VIDEOS_TAB = "EgZ2aWRlb3PyBgQKAjoA"
+    private const val SHORTS_TAB = "EgZzaG9ydHPyBgUKA5oBAA=="
     private const val CLIENT_VERSION = "2.20260708.00.00"
 
     /** Fetches one page: the first for [query], or the one that [token] points to. Blocking. */
@@ -40,11 +41,11 @@ object InnerTube {
         return parse(response, now(), shelves = plain, shorts = !filters.hideShorts)
     }
 
-    /** One page of a channel's uploads, newest first. Blocking. */
-    fun channel(channelId: String, token: String? = null): Page {
+    /** One page of a channel's videos or Shorts, newest first. Blocking. */
+    fun channel(channelId: String, token: String? = null, shorts: Boolean = false): Page {
         val body = request()
         if (token != null) body.put("continuation", token)
-        else body.put("browseId", channelId).put("params", VIDEOS_TAB)
+        else body.put("browseId", channelId).put("params", if (shorts) SHORTS_TAB else VIDEOS_TAB)
         return parseChannel(postAsUser("browse", body), channelId, now())
     }
 
@@ -126,14 +127,20 @@ object InnerTube {
         // H.264 and AAC play on every phone. Some videos carry dubbed sound: take the original.
         val video = formats
             .filter { it.optString("mimeType").startsWith("video/mp4") && "avc1" in it.optString("mimeType") }
-            .filter { it.optInt("height") in 1..maxHeight }
-            .maxWithOrNull(compareBy({ it.optInt("height") }, { it.optInt("bitrate") }))
+            .filter { shortSide(it) in 1..maxHeight }
+            .maxWithOrNull(compareBy({ shortSide(it) }, { it.optInt("bitrate") }))
         val audio = formats
             .filter { it.optString("mimeType").startsWith("audio/mp4") }
             .filter { it.optJSONObject("audioTrack")?.optBoolean("audioIsDefault") != false }
             .maxByOrNull { it.optInt("bitrate") }
         if (video == null || audio == null) return null
         return Stream(video.getString("url"), audio.getString("url"), headers, board)
+    }
+
+    private fun shortSide(format: JSONObject): Int {
+        val height = format.optInt("height")
+        val width = format.optInt("width")
+        return if (width in 1 until height) width else height
     }
 
     private fun now() = System.currentTimeMillis() / 1000
@@ -243,6 +250,8 @@ object InnerTube {
             val content = item.path("richItemRenderer", "content")
             val video = content?.optJSONObject("videoRenderer")?.let { fromRenderer(it, now) }
                 ?: content?.optJSONObject("lockupViewModel")?.let { fromLockup(it, now, onChannelPage = true) }
+                ?: content?.optJSONObject("shortsLockupViewModel")?.let { fromShort(it) }
+                ?: content?.optJSONObject("reelItemRenderer")?.let { fromReel(it) }
             // Entries here do not repeat whose channel they are on.
             if (video != null) videos += video.copy(channel = name, channelId = channelId)
             item.path("continuationItemRenderer", "continuationEndpoint", "continuationCommand")
@@ -256,6 +265,15 @@ object InnerTube {
             ?.let { fromRenderer(it, now) }
             ?: item.optJSONObject("lockupViewModel")?.let { fromLockup(it, now) }
     )
+
+    /** The older layout for a Short. */
+    private fun fromReel(o: JSONObject): Video? {
+        val id = o.optString("videoId").ifBlank { return null }
+        return Video(
+            id, text(o.optJSONObject("headline")) ?: id, null, null,
+            count(text(o.optJSONObject("viewCountText"))), null, thumbnail(id), false,
+        )
+    }
 
     private fun fromShort(o: JSONObject): Video? {
         val id = o.path("onTap", "innertubeCommand", "reelWatchEndpoint")?.optString("videoId")
