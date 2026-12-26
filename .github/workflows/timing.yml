@@ -10,49 +10,43 @@ jobs:
     steps:
       - run: |
           cat > probe.py <<'PY'
-          import json, time, collections, urllib.request
-          def post(path, body, ua=None, extra={}):
-              h={'Content-Type':'application/json','Origin':'https://www.youtube.com',**extra}
-              if ua: h['User-Agent']=ua
-              r=urllib.request.Request('https://www.youtube.com/youtubei/v1/'+path+'?prettyPrint=false',json.dumps(body).encode(),h)
+          import json, collections, urllib.request
+          def post(body):
+              r=urllib.request.Request('https://www.youtube.com/youtubei/v1/search?prettyPrint=false',json.dumps(body).encode(),{'Content-Type':'application/json','Origin':'https://www.youtube.com'})
               return json.load(urllib.request.urlopen(r,timeout=15))
           web={'clientName':'WEB','clientVersion':'2.20260708.00.00','hl':'en','gl':'US'}
-          visitor=None; ids=[]
-          for q in ['mrbeast','how to tie a tie','lofi music','taylor swift']:
+          for q in ['mrbeast','minecraft','how to tie a tie','taylor swift','ford f150 review','asmr']:
               for params in ['EgIQAQ==', None]:
-                  b={'context':{'client':web},'query':q}
-                  if params: b['params']=params
-                  d=post('search',b); visitor=visitor or d['responseContext'].get('visitorData')
-                  c=collections.Counter(); nested=collections.Counter()
-                  for s in d['contents']['twoColumnSearchResultsRenderer']['primaryContents']['sectionListRenderer']['contents']:
-                      for it in s.get('itemSectionRenderer',{}).get('contents',[]):
-                          k=next(iter(it)); c[k]+=1
-                          if k=='videoRenderer': ids.append(it[k]['videoId'])
-                          if k=='shelfRenderer':
-                              for lk,l in it[k]['content'].items():
-                                  for x in l.get('items',[]): nested['shelf/'+lk+'/'+next(iter(x))]+=1
-                          if k in ('gridShelfViewModel','reelShelfRenderer'):
-                              for x in it[k].get('contents',it[k].get('items',[])): nested[k+'/'+next(iter(x))]+=1
-                      for k in s:
-                          if k!='itemSectionRenderer': c['section:'+k]+=1
-                  print('PROBE',q,'videosOnly' if params else 'all',dict(c),dict(nested))
-          for name,client,ua,num in [
-              ('visionos',{'clientName':'VISIONOS','clientVersion':'1.02','deviceMake':'Apple','deviceModel':'RealityDevice17,1','osName':'visionOS','osVersion':'26.5.23O471','hl':'en','gl':'US'},'Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15','101')]:
-              for vid in ids[:4]:
-                  t=time.time()
-                  try:
-                      c=dict(client,userAgent=ua,visitorData=visitor)
-                      d=post('player',{'context':{'client':c},'videoId':vid,'contentCheckOk':True,'racyCheckOk':True},ua,{'X-Goog-Visitor-Id':visitor,'X-YouTube-Client-Name':num,'X-YouTube-Client-Version':client['clientVersion']})
-                      sd=d.get('streamingData',{}); f=sd.get('adaptiveFormats',[])
-                      vids=[(x['itag'],x.get('height')) for x in f if 'avc1' in x.get('mimeType','') and 'url' in x]
-                      aud=[x['itag'] for x in f if x.get('mimeType','').startswith('audio/mp4') and 'url' in x]
-                      print('PROBE',name,vid,d['playabilityStatus'].get('status'),d['playabilityStatus'].get('reason'),'ms',int((time.time()-t)*1000),'avc',vids,'aud',aud,'hls',bool(sd.get('hlsManifestUrl')),'story',bool(d.get('storyboards')))
-                      for x in f:
-                          if 'url' in x and x['itag'] in (136,140):
-                              r=urllib.request.Request(x['url'],headers={'User-Agent':ua,'Range':'bytes=2000000-2100000'})
-                              try: print('PROBE  fetch',x['itag'],urllib.request.urlopen(r,timeout=15).status)
-                              except Exception as e: print('PROBE  fetch',x['itag'],e)
-                  except Exception as e:
-                      print('PROBE',name,vid,'error',e)
+                  token=None; total=collections.Counter(); ids=set(); pages=[]
+                  for page in range(6):
+                      b={'context':{'client':web}}
+                      if token: b['continuation']=token
+                      else:
+                          b['query']=q
+                          if params: b['params']=params
+                      d=post(b)
+                      if page==0: est=d.get('estimatedResults')
+                      sec=(d.get('contents',{}).get('twoColumnSearchResultsRenderer',{}).get('primaryContents',{}).get('sectionListRenderer',{}).get('contents')
+                           or d.get('onResponseReceivedCommands',[{}])[0].get('appendContinuationItemsAction',{}).get('continuationItems'))
+                      token=None; before=len(ids)
+                      if not sec: pages.append('NOSECTIONS:'+','.join(d.keys())); break
+                      def add(x):
+                          k=next(iter(x))
+                          if k in ('videoRenderer','gridVideoRenderer'): ids.add(x[k]['videoId'])
+                          else: total['skipped:'+k]+=1
+                      for s in sec:
+                          if 'continuationItemRenderer' in s: token=s['continuationItemRenderer']['continuationEndpoint']['continuationCommand']['token']
+                          for it in s.get('itemSectionRenderer',{}).get('contents',[]):
+                              k=next(iter(it))
+                              if k=='shelfRenderer':
+                                  for l in it[k]['content'].values():
+                                      for x in l.get('items',[]): add(x)
+                              elif k=='gridShelfViewModel': total['shorts']+=len(it[k].get('contents',[]))
+                              else: add(it)
+                          for k in s:
+                              if k not in ('itemSectionRenderer','continuationItemRenderer'): total['section:'+k]+=1
+                      pages.append(len(ids)-before)
+                      if not token: break
+                  print('PROBE',q,'videosType' if params else 'noType','est',est,'videos',len(ids),'perPage',pages,dict(total))
           PY
           python3 probe.py
