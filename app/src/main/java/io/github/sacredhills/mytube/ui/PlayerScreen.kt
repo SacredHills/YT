@@ -1,12 +1,16 @@
 package io.github.sacredhills.mytube.ui
 
 import android.app.Activity
+import android.content.Context
 import android.content.res.Configuration
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.annotation.OptIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -57,7 +61,10 @@ fun PlayerScreen(playing: Playing, maxHeight: Int, onClose: () -> Unit) {
             override fun onPlayerError(e: PlaybackException) {
                 // Split audio and video sometimes gets refused; retry once with a single file.
                 if (playing is Playing.Online && !fallback) fallback = true
-                else error = "Playback failed: ${e.errorCodeName}"
+                else {
+                    loading = false
+                    error = describe(context, e)
+                }
             }
             override fun onPlaybackStateChanged(state: Int) {
                 loading = state == Player.STATE_BUFFERING || state == Player.STATE_IDLE
@@ -88,7 +95,9 @@ fun PlayerScreen(playing: Playing, maxHeight: Int, onClose: () -> Unit) {
             throw e
         } catch (e: Exception) {
             loading = false
-            error = e.message ?: "Could not open this video"
+            val reason = e.message?.lineSequence()?.filter { it.startsWith("ERROR") }?.joinToString("\n")
+                ?.ifBlank { null } ?: e.message ?: e.javaClass.simpleName
+            error = "Could not open this video (yt-dlp ${YtDlp.version(context)})\n$reason"
         }
     }
 
@@ -121,13 +130,28 @@ fun PlayerScreen(playing: Playing, maxHeight: Int, onClose: () -> Unit) {
                 modifier = Modifier.fillMaxSize(),
             )
             if (loading && error == null) CircularProgressIndicator()
+            // Shown over the video so it is visible in landscape too. Long-press to copy.
+            error?.let {
+                SelectionContainer(Modifier.fillMaxSize().background(Color.Black).padding(12.dp)) {
+                    Text(it, Modifier.verticalScroll(rememberScrollState()), color = MaterialTheme.colorScheme.error)
+                }
+            }
         }
         if (!landscape) Column(Modifier.padding(16.dp)) {
             Text(playing.title, color = Color.White, style = MaterialTheme.typography.titleMedium)
-            error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            if (loading && error == null && playing is Playing.Online) {
+                Text("Getting the video. The first one can take a while.", color = Color.Gray)
+            }
             TextButton(onClick = onClose) { Text("Close") }
         }
     }
+}
+
+/** Error code plus the underlying causes (such as an HTTP status), for bug reports. */
+private fun describe(context: Context, e: PlaybackException): String {
+    val causes = generateSequence(e.cause) { it.cause }
+        .joinToString("\n") { "${it.javaClass.simpleName}: ${it.message}" }
+    return "Playback failed: ${e.errorCodeName} (yt-dlp ${YtDlp.version(context)})\n$causes"
 }
 
 @OptIn(UnstableApi::class)

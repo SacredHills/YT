@@ -76,7 +76,7 @@ class DownloadService : Service() {
         val folder = File(cacheDir, "download-${job.id}").apply { mkdirs() }
         try {
             set(job.id) { it.copy(status = "Preparing") }
-            YtDlp.init(this)
+            YtDlp.prepare(this)
             if (jobs.value.none { it.id == job.id }) return // cancelled while preparing
             val request = YoutubeDLRequest(job.url)
                 .addOption("--no-playlist")
@@ -84,6 +84,7 @@ class DownloadService : Service() {
                 .addOption("--embed-metadata")
                 .addOption("-f", Formats.download(job.quality))
                 .addOption("-o", "${folder.absolutePath}/%(title).120B [%(id)s].%(ext)s")
+            YtDlp.useCache(this, request)
             val audio = job.quality == Quality.AUDIO
             if (audio) request.addOption("-x").addOption("--audio-format", "m4a")
             else request.addOption("--merge-output-format", "mp4")

@@ -12,8 +12,8 @@ android {
         applicationId = "io.github.sacredhills.mytube"
         minSdk = 29
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.1"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
     }
 
@@ -26,6 +26,10 @@ android {
             isUniversalApk = true
         }
     }
+
+    // The build server keeps its key here; Android Studio uses its own when this is absent.
+    val serverKey = rootProject.file("signing/debug.keystore")
+    if (serverKey.exists()) signingConfigs.getByName("debug").storeFile = serverKey
 
     buildTypes {
         release { isMinifyEnabled = false }
@@ -61,6 +65,9 @@ dependencies {
     val media3 = "1.8.0"
     implementation("androidx.media3:media3-exoplayer:$media3")
     implementation("androidx.media3:media3-ui:$media3")
+    // YouTube serves some videos (and all live streams) as HLS or DASH.
+    implementation("androidx.media3:media3-exoplayer-hls:$media3")
+    implementation("androidx.media3:media3-exoplayer-dash:$media3")
 
     implementation("io.coil-kt:coil-compose:2.7.0")
 
