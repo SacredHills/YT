@@ -162,7 +162,7 @@ object Search {
     }
 
     private val linkPattern = Regex(
-        """(?:youtube\.com/(?:watch\?(?:[^\s#]*&)?v=|shorts/|live/)|youtu\.be/)([A-Za-z0-9_-]{11})"""
+        """(?:youtube\.com/(?:watch\?(?:[^\s#]*&)?v=|shorts/|live/)|youtube\.com/embed/|youtu\.be/)([A-Za-z0-9_-]{11})"""
     )
 
     /** Video id from shared text containing a YouTube link, or null. */

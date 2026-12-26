@@ -14,6 +14,7 @@ import io.github.sacredhills.mytube.core.Filters
 import io.github.sacredhills.mytube.core.Order
 import io.github.sacredhills.mytube.core.Priority
 import io.github.sacredhills.mytube.core.Search
+import io.github.sacredhills.mytube.core.lookUp
 import io.github.sacredhills.mytube.core.UploadDate
 import io.github.sacredhills.mytube.core.Video
 import kotlinx.coroutines.CancellationException
@@ -49,25 +50,50 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     var maxHeight by mutableIntStateOf(prefs.getInt("maxHeight", 720))
         private set
 
+    var hasMore by mutableStateOf(false)
+        private set
+
+    private var session: SearchSession? = null
     private var wanted = PAGE
     private var task: Task? = null
 
+    /** Runs the search box: a YouTube link opens that video, anything else is searched. */
     fun search(more: Boolean = false) {
         if (query.isBlank()) return
-        wanted = if (more) wanted + PAGE else PAGE
-        if (!more) results = emptyList()
+        if (!more) {
+            val id = Search.videoId(query)
+            if (id != null) {
+                openVideo(id)
+                return
+            }
+            results = emptyList()
+            session = SearchSession(query, filters)
+            wanted = 0
+        }
+        val current = session ?: return
+        wanted += PAGE
         searched = true
-        launchLoading { results = YtDlp.search(getApplication(), query, filters, wanted) }
+        launchLoading {
+            current.load(getApplication(), wanted) { results = it }
+            hasMore = current.hasMore
+        }
     }
 
     fun openShared(text: String) {
-        val id = Search.videoId(text)
-        if (id == null) {
-            query = text.trim()
-            search()
-            return
+        query = text.trim()
+        search()
+    }
+
+    private fun openVideo(id: String) {
+        results = emptyList()
+        session = null
+        searched = false
+        hasMore = false
+        launchLoading {
+            val video = lookUp(id)
+            results = listOf(video)
+            selected = video
         }
-        launchLoading { selected = YtDlp.info(getApplication(), id) }
     }
 
     private fun launchLoading(block: suspend () -> Unit) {

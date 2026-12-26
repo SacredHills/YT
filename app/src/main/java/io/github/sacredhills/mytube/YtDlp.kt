@@ -76,24 +76,6 @@ object YtDlp {
         return Search.apply(Search.parse(run(context, request)), filters)
     }
 
-    /** Details of one video, for links shared into the app. */
-    suspend fun info(context: Context, id: String): Video {
-        val request = YoutubeDLRequest("https://www.youtube.com/watch?v=$id")
-            .addOption("--dump-json")
-            .addOption("--no-playlist")
-        val o = org.json.JSONObject(run(context, request))
-        return Video(
-            id = id,
-            title = o.optString("title", id),
-            channel = o.optString("channel").ifBlank { null },
-            durationSeconds = o.optLong("duration").takeIf { it > 0 },
-            views = o.optLong("view_count").takeIf { it > 0 },
-            timestamp = o.optLong("timestamp").takeIf { it > 0 },
-            thumbnail = o.optString("thumbnail", "https://i.ytimg.com/vi/$id/hqdefault.jpg"),
-            isLive = o.optString("live_status") == "is_live",
-        )
-    }
-
     suspend fun stream(context: Context, url: String, format: String): Stream {
         val request = YoutubeDLRequest(url)
             .addOption("--dump-json")

@@ -12,8 +12,8 @@ android {
         applicationId = "io.github.sacredhills.mytube"
         minSdk = 29
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.1"
+        versionCode = 3
+        versionName = "1.2"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
     }
 
@@ -40,6 +40,7 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     buildFeatures { compose = true }
+    testOptions { unitTests.all { it.testLogging.showStandardStreams = true } }
 
     // yt-dlp's Python runtime must be unpacked on disk to be executed.
     packaging { jniLibs { useLegacyPackaging = true } }
@@ -70,6 +71,8 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer-dash:$media3")
 
     implementation("io.coil-kt:coil-compose:2.7.0")
+
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")

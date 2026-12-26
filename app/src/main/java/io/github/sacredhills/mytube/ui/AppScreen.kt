@@ -16,6 +16,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
@@ -92,12 +93,24 @@ fun AppScreen(model: MainViewModel) {
 private fun SearchTab(model: MainViewModel) {
     var showFilters by rememberSaveable { mutableStateOf(false) }
     val focus = LocalFocusManager.current
+    val clipboard = LocalClipboardManager.current
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(
                 value = model.query,
                 onValueChange = { model.query = it },
-                placeholder = { Text("Search videos") },
+                placeholder = { Text("Search or paste a link") },
+                trailingIcon = {
+                    if (model.query.isEmpty()) IconButton(onClick = {
+                        val pasted = clipboard.getText()?.text?.trim().orEmpty()
+                        if (pasted.isNotEmpty()) {
+                            model.query = pasted
+                            focus.clearFocus()
+                            model.search()
+                        }
+                    }) { Icon(Icons.Default.ContentPaste, "Paste") }
+                    else IconButton(onClick = { model.query = "" }) { Icon(Icons.Default.Clear, "Clear") }
+                },
                 singleLine = true,
                 modifier = Modifier.weight(1f),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
@@ -121,7 +134,7 @@ private fun SearchTab(model: MainViewModel) {
         }
         LazyColumn(Modifier.fillMaxSize()) {
             items(model.results, key = { it.id }) { video -> VideoRow(video) { model.selected = video } }
-            if (model.searched && !model.loading) item {
+            if (model.searched && model.hasMore && !model.loading) item {
                 TextButton(onClick = { model.search(more = true) }, Modifier.fillMaxWidth()) { Text("Load more") }
             }
         }

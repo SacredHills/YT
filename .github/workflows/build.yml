@@ -28,6 +28,12 @@ jobs:
               -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug"
           fi
       - run: ./gradlew testDebugUnitTest assembleDebug
+      # Shows whether searching still works against YouTube itself. A failure here is only a warning.
+      - name: Live search check
+        continue-on-error: true
+        env:
+          LIVE_YOUTUBE: "1"
+        run: ./gradlew testDebugUnitTest --rerun --tests '*InnerTubeTest'
       - uses: actions/upload-artifact@v4
         with:
           name: MyTube-apk
