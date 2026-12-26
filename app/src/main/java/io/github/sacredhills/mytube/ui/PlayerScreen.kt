@@ -302,9 +302,13 @@ fun PlayerScreen(
         }
         if (!immersive) Column(Modifier.padding(16.dp)) {
             Text(playing.title, color = Color.White, style = MaterialTheme.typography.titleMedium)
-            if (embedId != null) Row { ScreenButtons() }
+            if (embedId != null) Row(verticalAlignment = Alignment.CenterVertically) {
+                ScreenButtons()
+                TextButton(onClick = { embedProblem = "you switched" }) { Text("Use the app's player") }
+            }
             embedProblem?.let {
-                Text("YouTube's player couldn't show this one ($it), so the app's player is used.",
+                if (it != "you switched") Text(
+                    "YouTube's player couldn't show this one ($it), so the app's player is used.",
                     color = Color.Gray, style = MaterialTheme.typography.bodySmall)
             }
             if (loading && error == null && playing is Playing.Online && embedId == null) {

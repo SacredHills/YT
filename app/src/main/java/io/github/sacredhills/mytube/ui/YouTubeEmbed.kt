@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.graphics.Color
 import android.os.Handler
 import android.os.Looper
+import android.view.ViewGroup
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
@@ -39,7 +40,7 @@ private class Bridge(val ready: () -> Unit, val failed: (Int) -> Unit) {
 private fun page(id: String) = """
 <!DOCTYPE html>
 <html><head><meta name="viewport" content="width=device-width, initial-scale=1">
-<style>html,body{margin:0;padding:0;height:100%;background:#000}iframe{width:100%;height:100%;border:0}</style></head>
+<style>html,body{margin:0;padding:0;background:#000}iframe{position:fixed;top:0;left:0;width:100vw;height:100vh;border:0}</style></head>
 <body>
 <iframe id="player" referrerpolicy="strict-origin" allow="autoplay; encrypted-media"
   src="https://www.youtube.com/embed/$id?enablejsapi=1&autoplay=1&playsinline=1&fs=0&rel=0&origin=$ORIGIN"></iframe>
@@ -77,6 +78,11 @@ fun YouTubeEmbed(videoId: String, onReady: () -> Unit, onFailed: (String) -> Uni
             modifier = modifier,
             factory = { context ->
                 WebView(context).apply {
+                    // Without these a web view sizes itself to its page, and a page that asks for
+                    // "100% height" of that ends up with none: a black box.
+                    layoutParams = ViewGroup.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT,
+                    )
                     setBackgroundColor(Color.BLACK)
                     settings.javaScriptEnabled = true
                     settings.domStorageEnabled = true
