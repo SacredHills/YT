@@ -49,6 +49,7 @@ import androidx.media3.ui.TimeBar
 import io.github.sacredhills.mytube.Playing
 import io.github.sacredhills.mytube.Streams
 import io.github.sacredhills.mytube.YtDlp
+import io.github.sacredhills.mytube.core.Search
 import io.github.sacredhills.mytube.core.Source
 import io.github.sacredhills.mytube.core.Storyboard
 import io.github.sacredhills.mytube.core.Stream
@@ -66,6 +67,7 @@ private const val STALL_MS = 7_000L
 fun PlayerScreen(
     playing: Playing,
     maxHeight: Int,
+    useEmbed: Boolean,
     onClose: () -> Unit,
     onChannel: (Video) -> Unit,
     isSaved: (Video) -> Boolean,
@@ -80,6 +82,11 @@ fun PlayerScreen(
     var quick by remember(playing) { mutableStateOf(false) }
     var why by remember(playing) { mutableStateOf<String?>(null) }
     var stalled by remember(playing) { mutableStateOf(false) }
+    var embedProblem by remember(playing) { mutableStateOf<String?>(null) }
+    // YouTube's own player, unless it is turned off or has refused this video.
+    val embedId = (playing as? Playing.Online)?.video
+        ?.takeIf { useEmbed && it.source == Source.YOUTUBE && embedProblem == null }
+        ?.let { Search.videoId(it.url) }
     var storyboard by remember(playing) { mutableStateOf<Storyboard?>(null) }
     var scrub by remember { mutableStateOf<Long?>(null) }
     var fullscreen by remember { mutableStateOf(false) }
@@ -139,13 +146,17 @@ fun PlayerScreen(
         }
     }
 
-    LaunchedEffect(playing, attempt) {
+    LaunchedEffect(playing, attempt, embedId) {
         error = null
         loading = true
         loadedIn = null
         // Stop the earlier try from carrying on while the new address is worked out.
         player.stop()
         player.clearMediaItems()
+        if (embedId != null) {
+            tall = (playing as Playing.Online).video.isShort
+            return@LaunchedEffect
+        }
         try {
             when (playing) {
                 is Playing.Local -> player.setMediaItem(MediaItem.fromUri(playing.uri))
@@ -206,6 +217,17 @@ fun PlayerScreen(
             else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
     }
 
+    val ScreenButtons: @Composable () -> Unit = {
+        IconButton(onClick = ::rotate) { Icon(Icons.Default.ScreenRotation, "Rotate", tint = Color.White) }
+        IconButton(onClick = ::toggleFullscreen) {
+            Icon(
+                if (immersive) Icons.Default.FullscreenExit else Icons.Default.Fullscreen,
+                if (immersive) "Leave full screen" else "Full screen",
+                tint = Color.White,
+            )
+        }
+    }
+
     BackHandler { if (fullscreen) toggleFullscreen() else onClose() }
 
     DisposableEffect(Unit) {
@@ -235,7 +257,13 @@ fun PlayerScreen(
             },
             contentAlignment = Alignment.Center,
         ) {
-            AndroidView(
+            if (embedId != null) YouTubeEmbed(
+                embedId,
+                onReady = { loading = false },
+                onFailed = { embedProblem = it },
+                modifier = Modifier.fillMaxSize(),
+            )
+            else AndroidView(
                 factory = { viewContext ->
                     PlayerView(viewContext).apply {
                         this.player = player
@@ -265,20 +293,21 @@ fun PlayerScreen(
                 }
             }
             // Drawn last so that they stay usable on top of an error.
-            if (controls || error != null) Row(Modifier.align(Alignment.TopEnd).padding(4.dp)) {
-                IconButton(onClick = ::rotate) { Icon(Icons.Default.ScreenRotation, "Rotate", tint = Color.White) }
-                IconButton(onClick = ::toggleFullscreen) {
-                    Icon(
-                        if (immersive) Icons.Default.FullscreenExit else Icons.Default.Fullscreen,
-                        if (immersive) "Leave full screen" else "Full screen",
-                        tint = Color.White,
-                    )
-                }
+            // YouTube's player has its own buttons in the corners, so ours move out of the way.
+            if (embedId != null) {
+                if (immersive) Column(Modifier.align(Alignment.CenterEnd).padding(4.dp)) { ScreenButtons() }
+            } else if (controls || error != null) Row(Modifier.align(Alignment.TopEnd).padding(4.dp)) {
+                ScreenButtons()
             }
         }
         if (!immersive) Column(Modifier.padding(16.dp)) {
             Text(playing.title, color = Color.White, style = MaterialTheme.typography.titleMedium)
-            if (loading && error == null && playing is Playing.Online) {
+            if (embedId != null) Row { ScreenButtons() }
+            embedProblem?.let {
+                Text("YouTube's player couldn't show this one ($it), so the app's player is used.",
+                    color = Color.Gray, style = MaterialTheme.typography.bodySmall)
+            }
+            if (loading && error == null && playing is Playing.Online && embedId == null) {
                 Text("Getting the video. The first time can take a while.", color = Color.Gray)
             }
             loadedIn?.let {

@@ -49,7 +49,7 @@ fun AppScreen(model: MainViewModel) {
 
     model.playing?.let { playing ->
         PlayerScreen(
-            playing, model.maxHeight,
+            playing, model.maxHeight, model.useEmbed,
             onClose = { model.playing = null },
             onChannel = model::openChannel,
             isSaved = model::isSaved,
@@ -90,7 +90,11 @@ fun AppScreen(model: MainViewModel) {
 
     model.selected?.let { video ->
         // Start working out the stream now, so it is further along when Play is tapped.
-        LaunchedEffect(video.id) { Streams.get(context, video.url, Streams.choices(model.maxHeight)[0]) }
+        LaunchedEffect(video.id) {
+            if (!model.useEmbed || video.source != Source.YOUTUBE) {
+                Streams.get(context, video.url, Streams.choices(model.maxHeight)[0])
+            }
+        }
         ModalBottomSheet(onDismissRequest = { model.selected = null }) {
             VideoActions(
                 video,
@@ -325,6 +329,16 @@ private fun SettingsTab(model: MainViewModel) {
         }
         model.accountNote?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
 
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Use YouTube's player", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "Starts faster, but shows ads and picks the quality itself. Only for YouTube videos.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+            Switch(checked = model.useEmbed, onCheckedChange = model::changeUseEmbed)
+        }
         Text("Playback quality (maximum)", style = MaterialTheme.typography.titleMedium)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(360, 480, 720, 1080).forEach { height ->

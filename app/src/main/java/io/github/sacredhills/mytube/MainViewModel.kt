@@ -213,6 +213,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (searched) search()
     }
 
+    /** Play YouTube videos with YouTube's own embedded player. */
+    var useEmbed by mutableStateOf(prefs.getBoolean("embed", true))
+        private set
+
+    fun changeUseEmbed(on: Boolean) {
+        useEmbed = on
+        prefs.edit().putBoolean("embed", on).apply()
+    }
+
     fun changeMaxHeight(height: Int) {
         maxHeight = height
         prefs.edit().putInt("maxHeight", height).apply()
