@@ -9,6 +9,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - run: |
+          set +e
           pip install -q -U "yt-dlp[default]"; yt-dlp --version
           F='bv*[height<=720][vcodec^=avc1]+ba[ext=m4a]/b[height<=720]/b'
           for video in jNQXAC9IVRw aqz-KE-bpKQ; do
