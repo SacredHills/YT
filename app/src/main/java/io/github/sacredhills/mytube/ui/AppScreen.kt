@@ -1,6 +1,7 @@
 package io.github.sacredhills.mytube.ui
 
 import android.text.format.Formatter
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -14,7 +15,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
@@ -153,19 +154,30 @@ private fun SearchTab(model: MainViewModel) {
 
 @Composable
 private fun VideoRow(video: Video, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(12.dp)) {
-        AsyncImage(
-            model = video.thumbnail, contentDescription = null, contentScale = ContentScale.Crop,
-            modifier = Modifier.width(140.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)),
-        )
-        Column(Modifier.padding(start = 12.dp)) {
+    Column(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(bottom = 16.dp)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
+            AsyncImage(
+                model = video.thumbnail, contentDescription = null, contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+            val length = if (video.isLive) "LIVE" else video.durationSeconds?.let(::duration)
+            length?.let {
+                Text(
+                    it,
+                    Modifier.align(Alignment.BottomEnd).padding(8.dp)
+                        .background(Color.Black.copy(alpha = 0.8f), RoundedCornerShape(4.dp))
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                    color = Color.White,
+                    style = MaterialTheme.typography.labelMedium,
+                )
+            }
+        }
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
             Text(video.title, maxLines = 2, overflow = TextOverflow.Ellipsis)
             val details = listOfNotNull(
-                if (video.isLive) "LIVE" else video.durationSeconds?.let(::duration),
-                video.views?.let { "${compact(it)} views" },
+                video.channel, video.views?.let { "${compact(it)} views" },
             ).joinToString(" · ")
-            video.channel?.let { Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 1) }
-            Text(details, style = MaterialTheme.typography.bodySmall)
+            Text(details, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
