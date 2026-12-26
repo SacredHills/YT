@@ -199,7 +199,7 @@ private fun VideoActions(video: Video, saved: Boolean, onWatchLater: () -> Unit,
 
 @Composable
 private fun WatchLaterTab(model: MainViewModel) {
-    LazyColumn(Modifier.fillMaxSize()) {
+    LazyColumn(Modifier.fillMaxSize(), state = model.watchLaterState) {
         items(model.watchLater, key = { it.id }) { video -> VideoRow(video) { model.selected = video } }
         if (model.watchLater.isEmpty()) item {
             Text("Nothing saved yet. Tap a video and choose Watch later.", Modifier.padding(16.dp))
@@ -293,6 +293,9 @@ private fun SettingsTab(model: MainViewModel) {
             Text("Update yt-dlp")
         }
         model.updateStatus?.let { Text(it) }
+        val context = LocalContext.current
+        val version = remember { context.packageManager.getPackageInfo(context.packageName, 0).versionName }
+        Text("MyTube $version", style = MaterialTheme.typography.bodySmall)
     }
 }
 

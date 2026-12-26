@@ -39,6 +39,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     var channel by mutableStateOf<ChannelPage?>(null)
         private set
     val resultsState = LazyListState()
+    val watchLaterState = LazyListState()
     var watchLater by mutableStateOf(VideoList.decode(prefs.getString("watchLater", null)))
         private set
 
