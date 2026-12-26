@@ -12,8 +12,8 @@ android {
         applicationId = "io.github.sacredhills.mytube"
         minSdk = 29
         targetSdk = 35
-        versionCode = 20
-        versionName = "1.19"
+        versionCode = 21
+        versionName = "1.20"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
     }
 

@@ -397,6 +397,12 @@ object InnerTube {
         val parts = meta.path("metadata", "contentMetadataViewModel")?.optJSONArray("metadataRows")?.objects()
             ?.flatMap { it.optJSONArray("metadataParts")?.objects().orEmpty() }
             ?.mapNotNull { it.optJSONObject("text")?.optString("content") }.orEmpty()
+        // Some lists shorten views to "3.5M" and only spell the word out for screen readers.
+        var shortViews: String? = null
+        meta.path("metadata", "contentMetadataViewModel")?.optJSONArray("metadataRows")?.objects()
+            ?.flatMap { it.optJSONArray("metadataParts")?.objects().orEmpty() }
+            ?.firstOrNull { it.optString("accessibilityLabel").contains("view") }
+            ?.let { shortViews = it.optJSONObject("text")?.optString("content") }
         val badges = mutableListOf<String>()
         collect(o.optJSONObject("contentImage"), "thumbnailBadgeViewModel") { badges += it.optString("text") }
         return Video(
@@ -404,7 +410,7 @@ object InnerTube {
             title = meta.optJSONObject("title")?.optString("content") ?: id,
             channel = if (onChannelPage) null else parts.firstOrNull(),
             durationSeconds = badges.firstNotNullOfOrNull { seconds(it) },
-            views = count(parts.firstOrNull { it.contains("view") || it.contains("watching") }),
+            views = count(shortViews ?: parts.firstOrNull { it.contains("view") || it.contains("watching") }),
             timestamp = since(parts.firstOrNull { it.endsWith("ago") }, now),
             thumbnail = thumbnail(id),
             isLive = badges.any { it.equals("LIVE", ignoreCase = true) },
