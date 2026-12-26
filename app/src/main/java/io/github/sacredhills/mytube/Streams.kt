@@ -3,6 +3,8 @@ package io.github.sacredhills.mytube
 import android.content.Context
 import io.github.sacredhills.mytube.core.Fast
 import io.github.sacredhills.mytube.core.Formats
+import io.github.sacredhills.mytube.core.InnerTube
+import io.github.sacredhills.mytube.core.Search
 import io.github.sacredhills.mytube.core.Stream
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -40,6 +42,7 @@ object Streams {
             // Quick way first; yt-dlp takes over if YouTube refuses it.
             val height = format.removePrefix(QUICK).toInt()
             Fast.stream(url, height) ?: YtDlp.stream(app, url, Formats.playback(height))
+                .copy(note = Search.videoId(url)?.let { InnerTube.refusal })
         }
         entries[key] = Entry(result, now)
         return result

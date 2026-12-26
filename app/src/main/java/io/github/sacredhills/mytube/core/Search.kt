@@ -73,6 +73,7 @@ data class Video(
     val isLive: Boolean,
     val channelId: String? = null,
     val source: Source = Source.YOUTUBE,
+    val isShort: Boolean = false,
 ) {
     val url: String get() = source.url(id)
     /** Unique across sites. */

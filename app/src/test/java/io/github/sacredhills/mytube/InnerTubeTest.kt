@@ -92,6 +92,16 @@ class InnerTubeTest {
         }
     }
 
+    @Test fun liveShortsInSearch() {
+        assumeTrue(System.getenv("LIVE_YOUTUBE") != null)
+        for (query in listOf("cat", "mrbeast")) {
+            val videos = InnerTube.search(query, Filters()).videos
+            val mixed = InnerTube.search(query, Filters(hideShorts = false)).videos
+            println("LIVE shorts in search $query: videos-only=${videos.size} mixed=${mixed.size} shorts=${mixed.count { it.isShort }} " +
+                "new=${mixed.count { m -> videos.none { it.id == m.id } }}")
+        }
+    }
+
     @Test fun readsShelvesAndShorts() {
         val json = """{"contents":{"twoColumnSearchResultsRenderer":{"primaryContents":{"sectionListRenderer":{"contents":[
             {"itemSectionRenderer":{"contents":[

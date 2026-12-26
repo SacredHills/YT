@@ -108,8 +108,29 @@ object InnerTube {
     }
 
     /** Stream addresses without yt-dlp, or null if YouTube won't give them this way. Blocking. */
-    fun stream(videoId: String, maxHeight: Int): Stream? =
-        runCatching { parsePlayer(playerResponse(videoId), maxHeight) }.getOrNull()
+    fun stream(videoId: String, maxHeight: Int): Stream? {
+        repeat(2) {
+            val answer = runCatching { playerResponse(videoId) }
+            val json = answer.getOrNull()
+            if (json != null) {
+                runCatching { parsePlayer(json, maxHeight) }.getOrNull()?.let {
+                    refusal = null
+                    return it
+                }
+            }
+            refusal = if (json == null) answer.exceptionOrNull()?.message else runCatching {
+                val status = JSONObject(json).path("playabilityStatus")
+                status?.optString("reason")?.ifBlank { null }
+                    ?: status?.optString("status")?.takeIf { it != "OK" } ?: "no usable format"
+            }.getOrNull()
+            visitor = null
+        }
+        return null
+    }
+
+    /** Why the last direct request for a video failed, to show when yt-dlp had to do it. */
+    @Volatile var refusal: String? = null
+        private set
 
     fun parsePlayer(json: String, maxHeight: Int): Stream? {
         val o = JSONObject(json)
@@ -227,7 +248,10 @@ object InnerTube {
                         ?: rows?.path("horizontalListRenderer")?.optJSONArray("items")
                     listed?.objects()?.forEach { videos += directResult(it, now) }
                 }
-                if (shorts) collect(item, "shortsLockupViewModel") { short -> fromShort(short)?.let { videos += it } }
+                if (shorts) {
+                    collect(item, "shortsLockupViewModel") { short -> fromShort(short)?.let { videos += it } }
+                    collect(item, "reelItemRenderer") { short -> fromReel(short)?.let { videos += it } }
+                }
             }
             section.path("continuationItemRenderer", "continuationEndpoint", "continuationCommand")
                 ?.optString("token")?.takeIf { it.isNotBlank() }?.let { next = it }
@@ -300,7 +324,7 @@ object InnerTube {
         val id = o.optString("videoId").ifBlank { return null }
         return Video(
             id, text(o.optJSONObject("headline")) ?: id, null, null,
-            count(text(o.optJSONObject("viewCountText"))), null, thumbnail(id), false,
+            count(text(o.optJSONObject("viewCountText"))), null, thumbnail(id), false, isShort = true,
         )
     }
 
@@ -317,6 +341,7 @@ object InnerTube {
             timestamp = null,
             thumbnail = thumbnail(id),
             isLive = false,
+            isShort = true,
         )
     }
 

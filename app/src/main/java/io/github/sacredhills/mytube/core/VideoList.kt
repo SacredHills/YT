@@ -11,7 +11,7 @@ object VideoList {
                 .put("id", v.id).put("title", v.title).putOpt("channel", v.channel)
                 .putOpt("channelId", v.channelId).putOpt("duration", v.durationSeconds)
                 .putOpt("views", v.views).putOpt("timestamp", v.timestamp)
-                .put("thumbnail", v.thumbnail).put("live", v.isLive).put("source", v.source.name)
+                .put("thumbnail", v.thumbnail).put("live", v.isLive).put("source", v.source.name).put("short", v.isShort)
         }
     ).toString()
 
@@ -27,6 +27,7 @@ object VideoList {
                 number("timestamp"), text("thumbnail") ?: InnerTube.thumbnail(id), o.optBoolean("live"),
                 text("channelId"),
                 Source.entries.firstOrNull { it.name == text("source") } ?: Source.YOUTUBE,
+                o.optBoolean("short"),
             )
         }
     }

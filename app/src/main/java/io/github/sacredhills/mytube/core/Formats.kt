@@ -14,6 +14,8 @@ data class Stream(
     val storyboard: Storyboard? = null,
     /** True when the site gave the address directly, without yt-dlp. */
     val quick: Boolean = false,
+    /** Why the direct way didn't work, when known. */
+    val note: String? = null,
 )
 
 /** YouTube's seek-preview pictures: sheets that each hold a grid of small frames. */

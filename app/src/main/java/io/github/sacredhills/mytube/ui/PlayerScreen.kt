@@ -74,6 +74,7 @@ fun PlayerScreen(
     var loadedIn by remember(playing) { mutableStateOf<Long?>(null) }
     var loading by remember { mutableStateOf(true) }
     var quick by remember(playing) { mutableStateOf(false) }
+    var why by remember(playing) { mutableStateOf<String?>(null) }
     var storyboard by remember(playing) { mutableStateOf<Storyboard?>(null) }
     var scrub by remember { mutableStateOf<Long?>(null) }
     var fullscreen by remember { mutableStateOf(false) }
@@ -138,6 +139,7 @@ fun PlayerScreen(
                     loadedIn = System.currentTimeMillis() - started
                     storyboard = stream.storyboard
                     quick = stream.quick
+                    why = stream.note
                     setStream(player, stream)
                     if (resumeAt > 0) player.seekTo(resumeAt)
                 }
@@ -258,7 +260,7 @@ fun PlayerScreen(
             }
             loadedIn?.let {
                 Text(
-                    "Address found in %.1f s ".format(it / 1000.0) + if (quick) "(direct)" else "(yt-dlp)",
+                    "Address found in %.1f s ".format(it / 1000.0) + if (quick) "(direct)" else "(yt-dlp)" + why?.let { reason -> "\nDirect way refused: $reason" }.orEmpty(),
                     color = Color.Gray,
                     style = MaterialTheme.typography.bodySmall)
             }

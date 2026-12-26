@@ -16,13 +16,18 @@ import kotlinx.coroutines.coroutineScope
 /** One query and everything fetched for it so far, so "Load more" only fetches the new pages. */
 class SearchSession(private val query: String, private val filters: Filters, sources: List<Source>) {
     /** Where one site's search has got to. */
-    private class Feed(val source: Source) {
+    private class Feed(val source: Source, val filters: Filters) {
         var page = 1
         var token: String? = null
         var done = false
     }
 
-    private val feeds = sources.map(::Feed)
+    // Asked for everything, YouTube fills pages with Shorts and sends few other videos. So to show
+    // both, it is searched twice: once for videos only, once for the mix that has the Shorts.
+    private val feeds = sources.flatMap { source ->
+        if (source != Source.YOUTUBE || filters.hideShorts) listOf(Feed(source, filters))
+        else listOf(Feed(source, filters.copy(hideShorts = true)), Feed(source, filters))
+    }
     private var raw = emptyList<Video>()
     private var slowPath = false
     private val failed = mutableListOf<String>()
@@ -46,13 +51,16 @@ class SearchSession(private val query: String, private val filters: Filters, sou
                 result.getOrElse { error ->
                     feed.done = true
                     // YouTube on its own, failing at the start: let yt-dlp do the search instead.
-                    if (feeds.size == 1 && feed.source == Source.YOUTUBE && raw.isEmpty()) slowPath = true
-                    else failed += feed.source.label
+                    if (feeds.all { it.source == Source.YOUTUBE } && results.all { it.second.isFailure } && raw.isEmpty()) slowPath = true
+                    else if (feed.source.label !in failed) failed += feed.source.label
                     if (!slowPath && raw.isEmpty() && results.all { it.second.isFailure }) throw error
                     emptyList()
                 }
             }
-            raw = (raw + Sources.interleave(pages)).distinctBy { it.key }
+            // Each site gets one turn, however many searches it took.
+            val perSite = results.indices.groupBy { results[it].first.source }.values
+                .map { indices -> Sources.interleave(indices.map { pages[it] }) }
+            raw = (raw + Sources.interleave(perSite)).distinctBy { it.key }
             hasMore = feeds.any { !it.done }
             rounds++
             if (!slowPath) onPage(Search.apply(raw, filters))
@@ -68,7 +76,7 @@ class SearchSession(private val query: String, private val filters: Filters, sou
     private fun fetch(feed: Feed): Result<List<Video>> = try {
         Result.success(
             if (feed.source == Source.YOUTUBE) {
-                val page = InnerTube.search(query, filters, feed.token)
+                val page = InnerTube.search(query, feed.filters, feed.token)
                 feed.token = page.next
                 feed.done = page.next == null
                 page.videos

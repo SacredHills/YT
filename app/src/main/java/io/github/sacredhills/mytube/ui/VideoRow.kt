@@ -31,6 +31,7 @@ fun VideoRow(video: Video, onClick: () -> Unit) {
             Text(video.title, maxLines = 2, overflow = TextOverflow.Ellipsis)
             val details = listOfNotNull(
                 video.source.label.takeIf { video.source != Source.YOUTUBE },
+                "Short".takeIf { video.isShort },
                 video.channel, video.views?.let { "${compact(it)} views" },
             ).joinToString(" · ")
             Text(details, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
