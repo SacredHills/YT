@@ -18,6 +18,7 @@ import io.github.sacredhills.mytube.core.Search
 import io.github.sacredhills.mytube.core.lookUp
 import io.github.sacredhills.mytube.core.UploadDate
 import io.github.sacredhills.mytube.core.Video
+import io.github.sacredhills.mytube.core.VideoList
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job as Task
 import kotlinx.coroutines.launch
@@ -38,6 +39,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     var channel by mutableStateOf<ChannelPage?>(null)
         private set
     val resultsState = LazyListState()
+    var watchLater by mutableStateOf(VideoList.decode(prefs.getString("watchLater", null)))
+        private set
+
+    fun isSaved(video: Video) = watchLater.any { it.id == video.id }
+
+    /** Adds the video to Watch later, or removes it if it is already there. */
+    fun toggleWatchLater(video: Video) {
+        watchLater = if (isSaved(video)) watchLater.filterNot { it.id == video.id }
+        else listOf(video) + watchLater
+        prefs.edit().putString("watchLater", VideoList.encode(watchLater)).apply()
+    }
     var filters by mutableStateOf(load())
         private set
     var results by mutableStateOf<List<Video>>(emptyList())

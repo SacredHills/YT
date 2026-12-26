@@ -63,6 +63,8 @@ fun PlayerScreen(
     maxHeight: Int,
     onClose: () -> Unit,
     onChannel: (Video) -> Unit,
+    isSaved: (Video) -> Boolean,
+    onWatchLater: (Video) -> Unit,
 ) {
     val context = LocalContext.current
     var error by remember { mutableStateOf<String?>(null) }
@@ -235,6 +237,9 @@ fun PlayerScreen(
             Text(playing.title, color = Color.White, style = MaterialTheme.typography.titleMedium)
             if (loading && error == null && playing is Playing.Online) {
                 Text("Getting the video. The first time can take a while.", color = Color.Gray)
+            }
+            if (playing is Playing.Online) TextButton(onClick = { onWatchLater(playing.video) }) {
+                Text(if (isSaved(playing.video)) "Remove from Watch later" else "Watch later")
             }
             Row {
                 if (playing is Playing.Online) TextButton(onClick = { onChannel(playing.video) }) {

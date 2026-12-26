@@ -14,6 +14,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
@@ -87,34 +88,25 @@ private fun Thumbnail(video: Video) {
     }
 }
 
-private sealed interface Lookup {
-    data object Waiting : Lookup
-    data class Done(val board: Storyboard?) : Lookup
-}
-
 @Composable
-private fun BoxScope.ScrubbedFrame(video: Video, at: Float) {
-    val lookup by produceState<Lookup>(Lookup.Waiting, video.id) { value = Lookup.Done(Previews.of(video)) }
-    when (val result = lookup) {
-        Lookup.Waiting -> CircularProgressIndicator(Modifier.align(Alignment.Center))
-        is Lookup.Done -> {
-            val board = result.board
-            if (board == null) {
-                // No timeline pictures: YouTube still has three stills from through the video.
-                AsyncImage(
-                    model = "https://i.ytimg.com/vi/${video.id}/hq${(at * 3).toInt().coerceAtMost(2) + 1}.jpg",
-                    contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize(),
-                )
-            } else {
-                val length = board.sheets.size * board.columns * board.rows / board.framesPerSecond
-                val seconds = video.durationSeconds?.toDouble() ?: length
-                storyboardFrame(board, (at * seconds * 1000).toLong())?.let {
-                    Image(
-                        it.asImageBitmap(), null, contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                }
-            }
+private fun ScrubbedFrame(video: Video, at: Float) {
+    val context = LocalContext.current
+    var loading by remember(video.id) { mutableStateOf(true) }
+    val board by produceState<Storyboard?>(null, video.id) {
+        value = Previews.of(context, video).await()
+        loading = false
+    }
+    // YouTube has three stills from through every video. They show until the timeline pictures arrive.
+    AsyncImage(
+        model = "https://i.ytimg.com/vi/${video.id}/hq${(at * 3).toInt().coerceAtMost(2) + 1}.jpg",
+        contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize(),
+    )
+    board?.let { pictures ->
+        val length = pictures.sheets.size * pictures.columns * pictures.rows / pictures.framesPerSecond
+        val seconds = video.durationSeconds?.toDouble() ?: length
+        storyboardFrame(pictures, (at * seconds * 1000).toLong())?.let {
+            Image(it.asImageBitmap(), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
         }
     }
+    if (loading) Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
 }

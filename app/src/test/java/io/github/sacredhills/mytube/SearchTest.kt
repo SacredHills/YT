@@ -64,6 +64,16 @@ class SearchTest {
         assertNull(Search.videoId("https://example.com/watch?v=dQw4w9WgXcQ"))
     }
 
+    @Test fun watchLaterSurvivesSaving() {
+        val list = listOf(
+            Video("aaaaaaaaaaa", "A \"quoted\" title", "C", 61, 5, 100, "t", false, "UC1"),
+            Video("bbbbbbbbbbb", "B", null, null, null, null, "u", true),
+        )
+        assertEquals(list, VideoList.decode(VideoList.encode(list)))
+        assertEquals(emptyList<Video>(), VideoList.decode(null))
+        assertEquals(emptyList<Video>(), VideoList.decode("broken"))
+    }
+
     @Test fun readsAStoryboardSpec() {
         val spec = "https://i.ytimg.com/sb/x/storyboard3_L\$L/\$N.jpg?sqp=q" +
             "|48#27#100#10#10#0#default#s0|160#90#30#5#5#2000#M\$M#s2"

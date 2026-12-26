@@ -45,6 +45,8 @@ fun AppScreen(model: MainViewModel) {
             playing, model.maxHeight,
             onClose = { model.playing = null },
             onChannel = model::openChannel,
+            isSaved = model::isSaved,
+            onWatchLater = model::toggleWatchLater,
         )
         return
     }
@@ -54,6 +56,7 @@ fun AppScreen(model: MainViewModel) {
             NavigationBar {
                 listOf(
                     "Search" to Icons.Default.Search,
+                    "Watch later" to Icons.Default.WatchLater,
                     "Downloads" to Icons.Default.Download,
                     "Settings" to Icons.Default.Settings,
                 ).forEachIndexed { index, (label, icon) ->
@@ -71,7 +74,8 @@ fun AppScreen(model: MainViewModel) {
                     if (channel == null) SearchTab(model)
                     else ChannelScreen(channel, onBack = model::closeChannel, onSelect = { model.selected = it })
                 }
-                1 -> DownloadsTab(onPlay = { model.playing = Playing.Local(it.uri, it.name) })
+                1 -> WatchLaterTab(model)
+                2 -> DownloadsTab(onPlay = { model.playing = Playing.Local(it.uri, it.name) })
                 else -> SettingsTab(model)
             }
         }
@@ -83,6 +87,11 @@ fun AppScreen(model: MainViewModel) {
         ModalBottomSheet(onDismissRequest = { model.selected = null }) {
             VideoActions(
                 video,
+                saved = model.isSaved(video),
+                onWatchLater = {
+                    model.toggleWatchLater(video)
+                    model.selected = null
+                },
                 onChannel = { model.openChannel(video) },
                 onPlay = {
                     model.selected = null
@@ -91,7 +100,7 @@ fun AppScreen(model: MainViewModel) {
                 onDownload = { quality ->
                     model.selected = null
                     DownloadService.add(context, video, quality)
-                    model.tab = 1
+                    model.tab = 2
                 },
             )
         }
@@ -157,13 +166,18 @@ private fun SearchTab(model: MainViewModel) {
 }
 
 @Composable
-private fun VideoActions(video: Video, onChannel: () -> Unit, onPlay: () -> Unit, onDownload: (Quality) -> Unit) {
+private fun VideoActions(video: Video, saved: Boolean, onWatchLater: () -> Unit, onChannel: () -> Unit, onPlay: () -> Unit, onDownload: (Quality) -> Unit) {
     Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
         Text(video.title, Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.titleMedium)
         ListItem(
             headlineContent = { Text("Play") },
             leadingContent = { Icon(Icons.Default.PlayArrow, null) },
             modifier = Modifier.clickable(onClick = onPlay),
+        )
+        ListItem(
+            headlineContent = { Text(if (saved) "Remove from Watch later" else "Watch later") },
+            leadingContent = { Icon(Icons.Default.WatchLater, null) },
+            modifier = Modifier.clickable(onClick = onWatchLater),
         )
         ListItem(
             headlineContent = { Text(video.channel?.let { "Go to $it" } ?: "Go to channel") },
@@ -179,6 +193,16 @@ private fun VideoActions(video: Video, onChannel: () -> Unit, onPlay: () -> Unit
                 },
                 modifier = Modifier.clickable { onDownload(quality) },
             )
+        }
+    }
+}
+
+@Composable
+private fun WatchLaterTab(model: MainViewModel) {
+    LazyColumn(Modifier.fillMaxSize()) {
+        items(model.watchLater, key = { it.id }) { video -> VideoRow(video) { model.selected = video } }
+        if (model.watchLater.isEmpty()) item {
+            Text("Nothing saved yet. Tap a video and choose Watch later.", Modifier.padding(16.dp))
         }
     }
 }
